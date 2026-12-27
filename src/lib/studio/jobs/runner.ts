@@ -1,0 +1,427 @@
+import { streamChat } from '../../ai'
+import type { ChatMessage, Settings } from '../../types'
+import { countChars, uid } from '../../text'
+import { estimateUsage, mergeUsage } from '../cost'
+import { loadPref } from '../pref'
+import { repo } from '../repo'
+import { loadRulepack, makeFindingId, rulepackSummary } from '../compliance/rulepack'
+import { scanLocalRules } from '../compliance/rules'
+import { buildReport, buildSimilarityFindings, validateQuoteFindings } from '../compliance/scoring'
+import {
+  COMPLIANCE_PROMPT_VERSION,
+  buildComplianceMessages,
+  parseFindings,
+} from '../prompts/compliance'
+import { buildOutlineMessages, parseBeats } from '../prompts/outline'
+import { SEGMENT_PROMPT_VERSION, buildSegmentMessages, sanitizeSegment } from '../prompts/segment'
+import { buildTopicMessages, parseTopics } from '../prompts/topic'
+import { rankingToPrompt } from '../ranking'
+import { getStyle } from '../styles'
+import {
+  createChapter,
+  distributeTargets,
+  type Chapter,
+  type Finding,
+  type GenerationJob,
+  type OutlineBeat,
+  type Topic,
+  type Usage,
+} from '../models'
+
+export type JobContext = {
+  settings: Settings
+  signal: AbortSignal
+  onProgress: (progress: { charsDone: number; charsTarget: number; stage: string }) => void
+  onDelta: (fullText: string, chars: number) => void
+}
+
+export type JobOutcome = { usage?: Usage }
+
+async function streamText(input: {
+  settings: Settings
+  messages: ChatMessage[]
+  signal: AbortSignal
+  temperature: number
+  onProgress: (chars: number) => void
+  onDelta?: (text: string, chars: number) => void
+}): Promise<{ text: string; usage: Usage }> {
+  const promptText = input.messages.map((message) => message.content).join('\n')
+  const maxTokens = Math.max(512, Math.min(input.settings.maxTokens || 2048, 4096))
+  let full = ''
+  let usage: Usage | undefined
+
+  await streamChat({
+    settings: { ...input.settings, temperature: input.temperature, maxTokens },
+    messages: input.messages,
+    signal: input.signal,
+    includeUsage: true,
+    onUsage: (next) => {
+      usage = next
+    },
+    onDelta: (chunk) => {
+      full += chunk
+      const chars = countChars(full)
+      input.onProgress(chars)
+      input.onDelta?.(full, chars)
+    },
+  })
+
+  const text = full.trim()
+  return { text, usage: usage ?? estimateUsage(promptText, text) }
+}
+
+async function runTopic(job: GenerationJob, ctx: JobContext): Promise<JobOutcome> {
+  const source = job.spec.hotSourceId ? await repo.getHotSource(job.spec.hotSourceId) : null
+  const category = job.spec.category || '都市'
+  const count = Math.min(5, Math.max(3, job.spec.count ?? 4))
+  const style = getStyle(job.spec.styleId)
+
+  const messages = buildTopicMessages({
+    systemPrompt: ctx.settings.systemPrompt,
+    rankingText: source ? rankingToPrompt(source.entries) : '',
+    category,
+    count,
+    styleHint: style.promptHint,
+  })
+
+  ctx.onProgress({ charsDone: 0, charsTarget: 600, stage: '生成选题卡' })
+  const { text, usage } = await streamText({
+    settings: ctx.settings,
+    messages,
+    signal: ctx.signal,
+    temperature: 0.9,
+    onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: 600, stage: '生成选题卡' }),
+    onDelta: ctx.onDelta,
+  })
+
+  const parsed = parseTopics(text)
+  const now = Date.now()
+  for (const item of parsed) {
+    const topic: Topic = {
+      id: uid('topic'),
+      title: item.title,
+      titleCandidates: item.titleCandidates,
+      category,
+      tags: item.tags,
+      hook: item.hook,
+      conflict: item.conflict,
+      cast: item.cast,
+      payoff: item.payoff,
+      heatSourceId: source?.id,
+      origin: 'ai',
+      status: 'idea',
+      createdAt: now,
+    }
+    await repo.putTopic(topic)
+  }
+  return { usage }
+}
+
+async function runOutline(job: GenerationJob, ctx: JobContext): Promise<JobOutcome> {
+  if (!job.workId) throw new Error('任务缺少作品信息')
+  const work = await repo.getWork(job.workId)
+  if (!work) throw new Error('作品不存在或已被删除')
+
+  const topic = work.topicId ? await repo.getTopic(work.topicId) : null
+  const style = getStyle(work.styleId)
+  const seedTopic: Topic =
+    topic ?? {
+      id: '',
+      title: work.title,
+      titleCandidates: [],
+      category: work.category,
+      tags: work.tags,
+      hook: work.synopsis,
+      conflict: '',
+      cast: '',
+      payoff: '',
+      origin: 'manual',
+      status: 'idea',
+      createdAt: work.createdAt,
+    }
+
+  const beatCount = 6
+  const messages = buildOutlineMessages({
+    systemPrompt: ctx.settings.systemPrompt,
+    topic: seedTopic,
+    lengthTarget: work.targetWords,
+    beatCount,
+    styleHint: style.promptHint,
+  })
+
+  ctx.onProgress({ charsDone: 0, charsTarget: 800, stage: '生成大纲' })
+  const { text, usage } = await streamText({
+    settings: ctx.settings,
+    messages,
+    signal: ctx.signal,
+    temperature: 0.7,
+    onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: 800, stage: '生成大纲' }),
+    onDelta: ctx.onDelta,
+  })
+
+  const parsed = parseBeats(text)
+  const even = distributeTargets(work.targetWords, parsed.length)
+  const modelTotal = parsed.reduce((sum, beat) => sum + (beat.targetWords ?? 0), 0)
+  const trustModel =
+    modelTotal >= work.targetWords * 0.6 && modelTotal <= work.targetWords * 1.4
+
+  const outline: OutlineBeat[] = parsed.map((beat, i) => ({
+    index: i + 1,
+    title: beat.title || `第 ${i + 1} 节`,
+    summary: beat.summary,
+    targetWords: trustModel && beat.targetWords ? beat.targetWords : even[i],
+  }))
+
+  const existing = await repo.listChapters(work.id)
+  const hasContent = existing.some((chapter) => chapter.content.trim())
+
+  if (!existing.length) {
+    await repo.putChapters(outline.map((beat) => createChapter(work.id, beat.index, beat.title)))
+  } else if (hasContent) {
+    const patched = existing.map((chapter) => {
+      const beat = outline.find((item) => item.index === chapter.index)
+      return beat && !chapter.title ? { ...chapter, title: beat.title } : chapter
+    })
+    await repo.putChapters(patched)
+  } else {
+    await repo.deleteChapters(existing.map((chapter) => chapter.id))
+    await repo.putChapters(outline.map((beat) => createChapter(work.id, beat.index, beat.title)))
+  }
+
+  await repo.putWork({
+    ...work,
+    outline,
+    synopsis: work.synopsis.trim() || seedTopic.hook.slice(0, 300),
+    updatedAt: Date.now(),
+  })
+  return { usage }
+}
+
+async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutcome> {
+  if (!job.workId || !job.chapterId) throw new Error('任务缺少章节信息')
+  const work = await repo.getWork(job.workId)
+  const chapters = await repo.listChapters(job.workId)
+  const chapter = chapters.find((item) => item.id === job.chapterId)
+  if (!work || !chapter) throw new Error('章节不存在或已被删除')
+
+  const beat: OutlineBeat =
+    work.outline.find((item) => item.index === chapter.index) ?? {
+      index: chapter.index,
+      title: chapter.title,
+      summary: '',
+      targetWords: 1000,
+    }
+  const previous = chapters
+    .filter((item) => item.index < chapter.index && item.content.trim())
+    .sort((a, b) => a.index - b.index)
+  const previousTail = previous.length
+    ? previous[previous.length - 1].content.trim().slice(-1500)
+    : ''
+  const nextBeat = work.outline.find((item) => item.index === chapter.index + 1)
+  const style = getStyle(work.styleId)
+  const targetWords = job.spec.targetWords ?? beat.targetWords ?? 1000
+
+  await repo.putChapter({ ...chapter, status: 'generating', jobId: job.id })
+
+  const messages = buildSegmentMessages({
+    systemPrompt: ctx.settings.systemPrompt,
+    workTitle: work.title,
+    category: work.category,
+    synopsis: work.synopsis,
+    styleHint: style.promptHint,
+    beat,
+    nextBeatTitle: nextBeat?.title,
+    previousTail,
+    targetWords,
+  })
+
+  const stage = `撰写第 ${chapter.index} 节`
+  ctx.onProgress({ charsDone: 0, charsTarget: targetWords, stage })
+
+  try {
+    const { text, usage } = await streamText({
+      settings: { ...ctx.settings, temperature: style.temperature },
+      messages,
+      signal: ctx.signal,
+      temperature: style.temperature,
+      onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: targetWords, stage }),
+      onDelta: ctx.onDelta,
+    })
+
+    const content = sanitizeSegment(text)
+    if (countChars(content) < 200) throw new Error('模型输出为空或过短，本节需要重试')
+
+    await repo.putChapter({
+      ...chapter,
+      content,
+      status: 'draft',
+      source: 'job',
+      jobId: job.id,
+      aiAssisted: true,
+      aiMeta: {
+        model: ctx.settings.model,
+        promptVersion: SEGMENT_PROMPT_VERSION,
+        generatedAt: Date.now(),
+      },
+    })
+    await repo.recalcWorkWords(work.id)
+    return { usage }
+  } catch (err) {
+    await repo.putChapter({ ...chapter, status: 'failed', jobId: job.id })
+    throw err
+  }
+}
+
+type ComplianceChunk = {
+  chapterId: string
+  chapterIndex: number
+  text: string
+  offset: number
+}
+
+function buildComplianceChunks(chapters: Chapter[], size = 1800): ComplianceChunk[] {
+  const chunks: ComplianceChunk[] = []
+  for (const chapter of [...chapters].sort((a, b) => a.index - b.index)) {
+    const content = chapter.content.trim()
+    if (!content) continue
+    let start = 0
+    while (start < content.length) {
+      let end = Math.min(start + size, content.length)
+      if (end < content.length) {
+        const breakAt = content.lastIndexOf('\n', end)
+        if (breakAt > start + 200) end = breakAt
+      }
+      chunks.push({
+        chapterId: chapter.id,
+        chapterIndex: chapter.index,
+        text: content.slice(start, end),
+        offset: start,
+      })
+      start = end
+    }
+  }
+  return chunks
+}
+
+async function runCompliance(job: GenerationJob, ctx: JobContext): Promise<JobOutcome> {
+  if (!job.workId) throw new Error('任务缺少作品信息')
+  const work = await repo.getWork(job.workId)
+  if (!work) throw new Error('作品不存在或已被删除')
+  const chapters = await repo.listChapters(job.workId)
+  const rulepack = loadRulepack()
+  const chapterText = new Map(chapters.map((chapter) => [chapter.id, chapter.content]))
+
+  ctx.onProgress({ charsDone: 0, charsTarget: 1, stage: '本地规则扫描' })
+  const findings: Finding[] = scanLocalRules(work, chapters, rulepack)
+
+  const others = (await repo.listWorks()).filter((item) => item.id !== work.id).slice(0, 12)
+  const ownTexts: { name: string; text: string }[] = []
+  for (const other of others) {
+    const list = await repo.listChapters(other.id)
+    const text = list
+      .map((chapter) => chapter.content)
+      .filter(Boolean)
+      .join('\n')
+    if (text.trim()) ownTexts.push({ name: other.title, text })
+  }
+  const references = loadPref().referenceTexts.map((item) => ({ name: item.name, text: item.text }))
+
+  ctx.onProgress({ charsDone: 0, charsTarget: 1, stage: '本地相似度比对' })
+  findings.push(...buildSimilarityFindings({ chapters, ownTexts, references, rulepack }))
+
+  let usage: Usage | undefined
+  let droppedQuotes = 0
+  const totalChars = chapters.reduce((sum, chapter) => sum + chapter.content.length, 0)
+  const hasKey = Boolean(ctx.settings.apiKey.trim())
+
+  if (hasKey) {
+    const chunks = buildComplianceChunks(chapters)
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (ctx.signal.aborted) throw new DOMException('请求已取消', 'AbortError')
+      const chunk = chunks[i]
+      ctx.onProgress({
+        charsDone: chunk.offset,
+        charsTarget: totalChars,
+        stage: `模型审校 ${i + 1}/${chunks.length}`,
+      })
+      const messages = buildComplianceMessages({
+        systemPrompt: ctx.settings.systemPrompt,
+        chunkLabel: `第 ${chunk.chapterIndex} 节 · 第 ${i + 1}/${chunks.length} 段`,
+        text: chunk.text,
+        ruleSummary: rulepackSummary(rulepack),
+      })
+      try {
+        const { text, usage: chunkUsage } = await streamText({
+          settings: ctx.settings,
+          messages,
+          signal: ctx.signal,
+          temperature: 0.2,
+          onProgress: () => {},
+        })
+        usage = mergeUsage(usage, chunkUsage)
+        const parsed = parseFindings(text).map((item) => ({
+          id: makeFindingId(),
+          dimension: item.dimension,
+          level: item.level,
+          chapterId: chunk.chapterId,
+          quote: item.quote,
+          occurrence: 1,
+          reason: item.reason,
+          suggestion: item.suggestion,
+          source: 'model' as const,
+        }))
+        const validated = validateQuoteFindings(parsed, chapterText)
+        droppedQuotes += validated.dropped
+        findings.push(...validated.kept)
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') throw err
+        findings.push({
+          id: makeFindingId(),
+          dimension: 'format',
+          level: 'info',
+          chapterId: chunk.chapterId,
+          quote: chunk.text.slice(0, 40),
+          occurrence: 1,
+          start: 0,
+          reason: `第 ${i + 1}/${chunks.length} 段模型审校失败：${(err as Error).message}`,
+          suggestion: '可稍后重新运行合规校对',
+          source: 'model',
+          ruleId: 'model.chunk.failed',
+        })
+      }
+    }
+  }
+
+  const report = buildReport({
+    work,
+    chapters,
+    findings,
+    droppedQuotes,
+    rulepack,
+    model: ctx.settings.model,
+    promptVersion: COMPLIANCE_PROMPT_VERSION,
+    jobId: job.id,
+  })
+  await repo.addReport(report)
+  await repo.pruneReports(work.id, 5)
+  await repo.putWork({ ...work, status: 'review', updatedAt: Date.now() })
+  return { usage }
+}
+
+/** 按 kind 分派；队列只负责状态与重试，执行细节都在这里 */
+export async function executeJob(job: GenerationJob, ctx: JobContext): Promise<JobOutcome> {
+  switch (job.kind) {
+    case 'topic':
+      return runTopic(job, ctx)
+    case 'outline':
+      return runOutline(job, ctx)
+    case 'segment':
+      return runSegment(job, ctx)
+    case 'compliance':
+      return runCompliance(job, ctx)
+    case 'rewrite':
+      throw new Error('定向改写尚未开放，请先用 AI 面板手动润色')
+    default:
+      throw new Error(`未知任务类型：${String(job.kind)}`)
+  }
+}

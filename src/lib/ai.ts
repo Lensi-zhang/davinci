@@ -1,4 +1,58 @@
 import type { ChatMessage, Settings } from './types'
+import type { ErrorCode, Usage } from './studio/models'
+
+/** 带状态码的接口错误：队列据此判断是否重试 */
+export class ApiError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+/** 统一错误分类：auth / rate_limit / 5xx 可区分，供任务队列决定是否退避重试 */
+export function classifyError(err: unknown): { code: ErrorCode; retriable: boolean } {
+  const name = (err as { name?: string } | null)?.name ?? ''
+  if (name === 'AbortError') return { code: 'aborted', retriable: false }
+
+  if (err instanceof ApiError) {
+    if (err.status === 401 || err.status === 403) return { code: 'auth', retriable: false }
+    if (err.status === 429) return { code: 'rate_limit', retriable: true }
+    if (err.status === 408 || err.status === 504) return { code: 'timeout', retriable: true }
+    if (err.status >= 500) return { code: 'upstream_5xx', retriable: true }
+    if (/content_filter|content_policy|safety/i.test(err.message)) {
+      return { code: 'content_filtered', retriable: false }
+    }
+    return { code: 'unknown', retriable: false }
+  }
+
+  const message = (err as Error | null)?.message ?? ''
+  if (err instanceof TypeError && /fetch/i.test(message)) return { code: 'network', retriable: true }
+  if (/Failed to fetch|NetworkError|网络|无法访问本地服务/i.test(message)) {
+    return { code: 'network', retriable: true }
+  }
+  if (/超时|timeout/i.test(message)) return { code: 'timeout', retriable: true }
+  if (/content_filter|content_policy/i.test(message)) {
+    return { code: 'content_filtered', retriable: false }
+  }
+  if (/JSON|格式|解析/i.test(message)) return { code: 'parse_failed', retriable: false }
+  return { code: 'unknown', retriable: false }
+}
+
+function normalizeUsage(raw: {
+  prompt_tokens?: number
+  completion_tokens?: number
+  total_tokens?: number
+}): Usage {
+  return {
+    promptTokens: raw.prompt_tokens,
+    completionTokens: raw.completion_tokens,
+    totalTokens: raw.total_tokens,
+    estimated: false,
+  }
+}
 
 function joinUrl(base: string, suffix: string): string {
   return base.replace(/\/+$/, '') + suffix
@@ -29,17 +83,19 @@ type RequestOptions = {
   settings: Settings
   messages: ChatMessage[]
   stream: boolean
-  signal?: AbortSignal
+  includeUsage?: boolean
 }
 
 type StreamOptions = {
   settings: Settings
   messages: ChatMessage[]
   signal?: AbortSignal
+  includeUsage?: boolean
   onReasoning?: (chunk: string) => void
+  onUsage?: (usage: Usage) => void
 }
 
-function buildRequest({ settings, messages, stream }: RequestOptions) {
+function buildRequest({ settings, messages, stream, includeUsage }: RequestOptions) {
   const { baseUrl, apiKey, model, temperature, maxTokens, useProxy } = settings
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const tokenParam = settings.tokenParam === 'max_completion_tokens' ? 'max_completion_tokens' : 'max_tokens'
@@ -56,9 +112,12 @@ function buildRequest({ settings, messages, stream }: RequestOptions) {
     url = '/api/chat'
     body.baseUrl = baseUrl
     body.apiKey = apiKey
+    // 由本地服务翻译成上游的 stream_options.include_usage，并对不支持的模型自动降级
+    if (includeUsage) body.includeUsage = true
   } else {
     url = joinUrl(baseUrl, '/chat/completions')
     headers.Authorization = `Bearer ${apiKey}`
+    if (includeUsage && stream) body.stream_options = { include_usage: true }
   }
   return { url, headers, body }
 }
@@ -66,12 +125,12 @@ function buildRequest({ settings, messages, stream }: RequestOptions) {
 export async function streamChat(
   options: StreamOptions & { onDelta: (chunk: string) => void },
 ): Promise<string> {
-  const { settings, signal, onDelta, onReasoning } = options
+  const { settings, signal, onDelta, onReasoning, onUsage, includeUsage } = options
   if (!settings.apiKey.trim()) {
     throw new Error('尚未配置 API Key，请打开右上角「设置」填写模型信息。')
   }
 
-  const { url, headers, body } = buildRequest({ ...options, stream: true })
+  const { url, headers, body } = buildRequest({ ...options, stream: true, includeUsage })
 
   let res: Response
   try {
@@ -85,7 +144,7 @@ export async function streamChat(
     )
   }
 
-  if (!res.ok) throw new Error(await readError(res))
+  if (!res.ok) throw new ApiError(res.status, await readError(res))
   if (!res.body) throw new Error('当前浏览器不支持流式响应')
 
   const reader = res.body.getReader()
@@ -118,6 +177,7 @@ export async function streamChat(
       if (parsed?.error) {
         throw new Error(typeof parsed.error === 'string' ? parsed.error : '模型返回错误')
       }
+      if (parsed?.usage && onUsage) onUsage(normalizeUsage(parsed.usage))
       const deltaObj = parsed?.choices?.[0]?.delta
       const reasoning: string = deltaObj?.reasoning_content ?? deltaObj?.reasoning ?? ''
       if (reasoning && onReasoning) onReasoning(reasoning)
@@ -145,7 +205,7 @@ export async function testConnection(settings: Settings): Promise<string> {
   } catch (err) {
     throw new Error(`无法连接：${(err as Error).message}`)
   }
-  if (!res.ok) throw new Error(await readError(res))
+  if (!res.ok) throw new ApiError(res.status, await readError(res))
 
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>

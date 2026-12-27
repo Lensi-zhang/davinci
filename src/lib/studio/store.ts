@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { getStudioVersion, subscribeStudioChange } from './bus'
 import { StorageError } from './db'
+import { jobs } from './jobs/queue'
+import type { JobSnapshot } from './jobs/types'
 import type { Chapter, ComplianceReport, HotSource, Topic, Work } from './models'
 import { repo } from './repo'
 
@@ -89,4 +91,9 @@ export function useReport(reportId?: string) {
     null,
     [reportId],
   )
+}
+
+/** 任务队列快照：模块级单例，组件卸载不影响执行 */
+export function useJobsSnapshot(): JobSnapshot {
+  return useSyncExternalStore(jobs.subscribe, jobs.getSnapshot, jobs.getSnapshot)
 }

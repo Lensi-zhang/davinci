@@ -81,6 +81,7 @@ async function handleChat(req, res) {
     maxTokens = 2048,
     tokenParam = 'max_completion_tokens',
     stream = true,
+    includeUsage = false,
   } = payload
 
   if (!apiKey || !String(apiKey).trim()) {
@@ -96,13 +97,21 @@ async function handleChat(req, res) {
   const controller = new AbortController()
   res.on('close', () => controller.abort())
 
+  const timeoutMs = Number(process.env.CHAT_TIMEOUT_MS || 120000)
+  let timedOut = false
+  const timeoutTimer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 120000)
+
   const upstreamBody = { model, messages, temperature, stream }
   if (tokenParam === 'max_completion_tokens') upstreamBody.max_completion_tokens = maxTokens
   else upstreamBody.max_tokens = maxTokens
+  // 可选：让最后一帧带 usage；不支持该字段的上游会自动去掉后重试一次
+  if (includeUsage && stream) upstreamBody.stream_options = { include_usage: true }
 
-  let upstream
-  try {
-    upstream = await fetch(endpoint, {
+  const requestUpstream = () =>
+    fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -112,11 +121,40 @@ async function handleChat(req, res) {
       body: JSON.stringify(upstreamBody),
       signal: controller.signal,
     })
+
+  let upstream
+  try {
+    upstream = await requestUpstream()
+    if (includeUsage && upstream.status === 400) {
+      let detail = ''
+      try {
+        detail = await upstream.text()
+      } catch {
+        detail = ''
+      }
+      if (/stream_options|include_usage/i.test(detail)) {
+        delete upstreamBody.stream_options
+        upstream = await requestUpstream()
+      } else {
+        sendJson(res, 400, {
+          error: `模型服务返回 400：${detail.slice(0, 800) || '请求被拒绝'}`,
+        })
+        return
+      }
+    }
   } catch (err) {
+    if (timedOut) {
+      sendJson(res, 504, {
+        error: `模型服务响应超时（${timeoutMs}ms），请稍后重试或调小单段目标字数。`,
+      })
+      return
+    }
     sendJson(res, 502, {
       error: `无法连接到模型服务（${endpoint}）：${err?.message || err}。请检查 Base URL 与网络。`,
     })
     return
+  } finally {
+    clearTimeout(timeoutTimer)
   }
 
   if (!upstream.ok) {
