@@ -10,6 +10,11 @@ import TopicBoard from './TopicBoard'
 import WorkSpace from './WorkSpace'
 import ReportPage from './ReportPage'
 import PreviewPage from './PreviewPage'
+import BatchBoard from './BatchBoard'
+import BatchDetail from './BatchDetail'
+import ReferencePage from './ReferencePage'
+import { migratePrefReferences } from '../../lib/studio/references'
+import { startBatchRunner } from '../../lib/studio/batch/orchestrator'
 
 type Props = {
   route: Route
@@ -29,13 +34,20 @@ export default function StudioShell({ route, settings, onOpenSettings }: Props) 
   }, [settings])
 
   useEffect(() => {
+    startBatchRunner()
+  }, [])
+
+  useEffect(() => {
     if (booted.current) return
     booted.current = true
     jobs
       .init()
       .then(() => jobs.resumeInterrupted())
-      .then((count) => {
+      .then(async (count) => {
         if (count) showToast(`已恢复 ${count} 个中断任务，可继续生成`)
+        const migrated = await migratePrefReferences()
+        if (migrated) showToast(`已迁移 ${migrated} 份参考文本到参考库`)
+        startBatchRunner()
       })
       .catch((err) => showToast(errorMessage(err)))
       .finally(() => setBooting(false))
@@ -95,6 +107,9 @@ export default function StudioShell({ route, settings, onOpenSettings }: Props) 
   )
 
   if (section === 'topics') page = <TopicBoard settings={settings} onOpenSettings={onOpenSettings} />
+  else if (section === 'batches') page = <BatchBoard settings={settings} onOpenSettings={onOpenSettings} />
+  else if (section === 'batch' && route.segments[1]) page = <BatchDetail batchId={route.segments[1]} />
+  else if (section === 'references') page = <ReferencePage />
   else if (section === 'work' && route.segments[1]) page = <WorkSpace workId={route.segments[1]} settings={settings} />
   else if (section === 'preview' && route.segments[1]) page = <PreviewPage workId={route.segments[1]} />
   else if (section === 'report' && route.segments[1]) page = <ReportPage reportId={route.segments[1]} />
@@ -112,6 +127,18 @@ export default function StudioShell({ route, settings, onOpenSettings }: Props) 
             onClick={() => navigate('/studio/topics')}
           >
             选题池
+          </button>
+          <button
+            className={section === 'batches' || section === 'batch' ? 'is-on' : ''}
+            onClick={() => navigate('/studio/batches')}
+          >
+            批量生产
+          </button>
+          <button
+            className={section === 'references' ? 'is-on' : ''}
+            onClick={() => navigate('/studio/references')}
+          >
+            参考库
           </button>
         </nav>
         <div className="studio-side-sub">作品</div>

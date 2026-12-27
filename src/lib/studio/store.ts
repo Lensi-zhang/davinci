@@ -3,7 +3,16 @@ import { getStudioVersion, subscribeStudioChange } from './bus'
 import { StorageError } from './db'
 import { jobs } from './jobs/queue'
 import type { JobSnapshot } from './jobs/types'
-import type { Chapter, ComplianceReport, HotSource, Topic, Work } from './models'
+import type {
+  Batch,
+  BatchReport,
+  Chapter,
+  ComplianceReport,
+  HotSource,
+  ReferenceDoc,
+  Topic,
+  Work,
+} from './models'
 import { repo } from './repo'
 
 /** 数据变更计数：任何一次写库或任务完成都会 +1，驱动下面的 hook 重读 */
@@ -75,6 +84,30 @@ export function useTopics() {
 
 export function useHotSources() {
   return useAsyncData<HotSource[]>(() => repo.listHotSources(), [])
+}
+
+export function useBatches() {
+  return useAsyncData<Batch[]>(() => repo.listBatches(), [])
+}
+
+export function useBatch(batchId?: string) {
+  return useAsyncData<Batch | null>(
+    () => (batchId ? repo.getBatch(batchId) : Promise.resolve(null)),
+    null,
+    [batchId],
+  )
+}
+
+export function useBatchReports(batchId?: string) {
+  return useAsyncData<BatchReport[]>(
+    () => (batchId ? repo.listBatchReports(batchId) : Promise.resolve([])),
+    [],
+    [batchId],
+  )
+}
+
+export function useReferences() {
+  return useAsyncData<ReferenceDoc[]>(() => repo.listReferences(), [])
 }
 
 export function useLatestReport(workId?: string) {

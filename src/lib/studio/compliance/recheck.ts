@@ -1,5 +1,5 @@
 import type { ComplianceReport, Finding } from '../models'
-import { loadPref } from '../pref'
+import { loadReferenceTexts } from '../references'
 import { repo } from '../repo'
 import { buildMechanicalChecklist } from './checklist'
 import { loadRulepack } from './rulepack'
@@ -35,7 +35,7 @@ export async function recheckAfterRewrite(input: {
       .join('\n')
     if (text.trim()) ownTexts.push({ name: other.title, text })
   }
-  const references = loadPref().referenceTexts.map((item) => ({ name: item.name, text: item.text }))
+  const references = await loadReferenceTexts()
   findings.push(...buildSimilarityFindings({ chapters, ownTexts, references, rulepack }))
 
   const chapterText = new Map<string, string>(chapters.map((chapter) => [chapter.id, chapter.content]))
@@ -60,6 +60,8 @@ export async function recheckAfterRewrite(input: {
     model: previous.model,
     promptVersion: previous.promptVersion,
     jobId: previous.jobId,
+    batchId: previous.batchId,
+    params: previous.params,
   })
 
   // 覆盖同一份报告：id / 创建时间 / 人工终审记录保持不变，界面不会因为重写多出一份报告

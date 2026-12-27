@@ -1,7 +1,7 @@
 /** 番茄短篇生成与合规校对的领域模型（P0 地基，无 React / DOM 依赖） */
 import { countChars, uid } from '../text'
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 /** 单段正文的目标字数区间：受 maxTokens=2048 与中文单次输出量约束 */
 export const SEGMENT_MIN_WORDS = 900
@@ -248,17 +248,87 @@ export type HotSource = {
   entries: { title: string; heat?: string; extra?: string }[]
 }
 
+/** 单价：批次创建时显式填写，保证成本可复算（不替用户猜价格） */
+export type PriceEntry = {
+  inPerMillion: number
+  outPerMillion: number
+  currency: 'CNY'
+}
+
+export type BatchStatus = 'queued' | 'running' | 'paused' | 'done' | 'canceled'
+export type BatchPausedReason = 'manual' | 'cost_limit'
+
+/** 每篇的状态：排队 / 生成中 / 待校对 / 已完成 / 失败 */
+export type BatchItemStatus = 'queued' | 'generating' | 'reviewing' | 'done' | 'failed'
+
+export type BatchItem = {
+  id: string
+  topicId?: string
+  workId?: string
+  title: string
+  status: BatchItemStatus
+  /** 当前阶段文案，例如「大纲」「撰写第 2/3 节」「合规校对」 */
+  stage: string
+  chaptersDone: number
+  chaptersTotal: number
+  words: number
+  usage?: Usage
+  reportId?: string
+  error?: string
+  updatedAt: number
+}
+
 export type Batch = {
   id: string
   name: string
+  /** 选题来源：榜单只作趋势参考 */
+  hotSourceId?: string
+  category: string
+  /** true 表示由批次自动生成选题卡；false 表示使用指定的已有选题 */
+  autoTopics: boolean
   topicIds: string[]
-  countPerTopic: number
+  workCount: number
   styleId: string
   lengthTarget: number
   concurrency: 1 | 2
-  status: 'queued' | 'running' | 'paused' | 'done' | 'canceled'
+  status: BatchStatus
+  pausedReason?: BatchPausedReason
+  /** 达到成本上限暂停后，用户手动继续则不再自动暂停 */
+  costLimitBypassed?: boolean
   costLimitYuan?: number
+  price?: PriceEntry
+  items: BatchItem[]
+  usage: Usage
+  costYuan: number
+  /** 自动选题已进行的轮次，防止选题不足时无限调用模型 */
+  topicRounds?: number
   createdAt: number
+  updatedAt: number
+}
+
+export const BATCH_STATUS_LABEL: Record<BatchStatus, string> = {
+  queued: '排队',
+  running: '生成中',
+  paused: '已暂停',
+  done: '已完成',
+  canceled: '已取消',
+}
+
+export const BATCH_ITEM_STATUS_LABEL: Record<BatchItemStatus, string> = {
+  queued: '排队',
+  generating: '生成中',
+  reviewing: '待校对',
+  done: '已完成',
+  failed: '失败',
+}
+
+/** 相似度参考库：存 IndexedDB，替代早期只放在 localStorage pref 的做法 */
+export type ReferenceDoc = {
+  id: string
+  name: string
+  text: string
+  chars: number
+  addedAt: number
 }
 
 export type JobKind = 'topic' | 'outline' | 'segment' | 'compliance' | 'rewrite'
@@ -350,19 +420,68 @@ export type ChecklistItem = {
   detail: string
 }
 
+/** 报告的生成参数快照：与规则包版本一起留档，便于复现与批次追溯 */
+export type GenerationParams = {
+  model: string
+  promptVersion: string
+  temperature?: number
+  lengthTarget: number
+  segments: number
+  wordsPerSegment: number
+  styleId?: string
+  category: string
+  batchId?: string
+}
+
 export type ComplianceReport = {
   id: string
   workId: string
   jobId?: string
+  batchId?: string
   rulepackVersion: string
   promptVersion: string
   model: string
+  params?: GenerationParams
   overall: 'pass' | 'warn' | 'block'
   scores: { plagiarism: number; sensitive: number; aiPolicy: number }
   findings: Finding[]
   checklist?: ChecklistItem[]
   stats: { chars: number; segments: number; droppedQuotes: number }
   reviewer?: { decision: 'accepted' | 'waived' | 'need_edit'; note: string; at: number }
+  createdAt: number
+}
+
+export type BatchReportItem = {
+  itemId: string
+  workId?: string
+  title: string
+  status: BatchItemStatus
+  words: number
+  reportId?: string
+  overall?: ComplianceReport['overall']
+  scores?: ComplianceReport['scores']
+  reviewer?: ComplianceReport['reviewer']
+}
+
+/** 批次报告留档：批次完成时固化规则包版本、生成参数与逐篇结论 */
+export type BatchReport = {
+  id: string
+  batchId: string
+  name: string
+  rulepackVersion: string
+  params: {
+    category: string
+    styleId: string
+    lengthTarget: number
+    workCount: number
+    concurrency: number
+    model?: string
+    price?: PriceEntry
+    costLimitYuan?: number
+  }
+  items: BatchReportItem[]
+  usage: Usage
+  costYuan: number
   createdAt: number
 }
 

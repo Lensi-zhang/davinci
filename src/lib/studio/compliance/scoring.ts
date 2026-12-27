@@ -1,4 +1,11 @@
-import type { Chapter, ChecklistItem, ComplianceReport, Finding, Work } from '../models'
+import type {
+  Chapter,
+  ChecklistItem,
+  ComplianceReport,
+  Finding,
+  GenerationParams,
+  Work,
+} from '../models'
 import { countChars, uid } from '../../text'
 import { makeFindingId, type Rulepack } from './rulepack'
 import { compareWithOwn, compareWithReferences, splitParagraphs } from './similarity'
@@ -160,6 +167,8 @@ export function buildReport(input: {
   model: string
   promptVersion: string
   jobId?: string
+  batchId?: string
+  params?: GenerationParams
 }): ComplianceReport {
   const merged = mergeFindings(input.findings)
   const { overall, scores } = scoreFindings(merged)
@@ -168,9 +177,11 @@ export function buildReport(input: {
     id: uid('report'),
     workId: input.work.id,
     jobId: input.jobId,
+    batchId: input.batchId,
     rulepackVersion: input.rulepack.version,
     promptVersion: input.promptVersion,
     model: input.model,
+    params: input.params,
     overall,
     scores,
     findings: merged.sort((a, b) => LEVEL_ORDER[b.level] - LEVEL_ORDER[a.level]),

@@ -9,7 +9,8 @@ import { EMPTY_SNAPSHOT, type JobRun, type JobSnapshot, type JobSpec } from './t
 
 const MAX_SNAPSHOT_JOBS = 40
 const BACKOFF_MS = [1000, 3000, 9000]
-const CONCURRENCY = 1
+/** 全局并发 2，满足批量生产「并发 2」；同一作品的章节仍串行（见 drain） */
+const CONCURRENCY = 2
 const LOCK_NAME = 'davinci-jobs'
 
 type Progress = { charsDone: number; charsTarget: number; stage: string }
@@ -174,7 +175,16 @@ class JobQueue {
     while (this.leader) {
       if (this.runningCount() >= CONCURRENCY) return
       const now = Date.now()
-      const next = this.queuedList().find((job) => (this.retryAt.get(job.id) ?? 0) <= now)
+      const busyWorks = new Set(
+        [...this.all.values()]
+          .filter((job) => job.status === 'running' && job.workId)
+          .map((job) => job.workId as string),
+      )
+      // 同一作品的多个章节必须串行，避免故事状态并发写回互相覆盖
+      const next = this.queuedList().find(
+        (job) =>
+          (this.retryAt.get(job.id) ?? 0) <= now && (!job.workId || !busyWorks.has(job.workId)),
+      )
       if (!next) return
       await this.execute(next)
     }
@@ -362,6 +372,11 @@ class JobQueue {
   /** 任务结果里拿 usage（导出/成本展示用） */
   usageOf(jobId: string): Usage | undefined {
     return this.all.get(jobId)?.usage
+  }
+
+  /** 批量编排只在取得执行权的标签页里排程，避免多标签页重复建任务 */
+  isLeader(): boolean {
+    return this.leader
   }
 }
 

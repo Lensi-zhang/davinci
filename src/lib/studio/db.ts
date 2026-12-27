@@ -2,7 +2,7 @@ import { SCHEMA_VERSION } from './models'
 
 /** IndexedDB 薄封装：建库/迁移、统一 StorageError、按记录读写 */
 const DB_NAME = 'davinci-studio'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 export type StoreName =
   | 'works'
@@ -11,6 +11,8 @@ export type StoreName =
   | 'hotSources'
   | 'jobs'
   | 'batches'
+  | 'batchReports'
+  | 'refTexts'
   | 'reports'
   | 'meta'
 
@@ -66,6 +68,17 @@ const STORE_CONFIG: Record<StoreName, StoreConfig> = {
     ],
   },
   batches: { keyPath: 'id' },
+  batchReports: {
+    keyPath: 'id',
+    indexes: [
+      { name: 'batchId', keyPath: 'batchId' },
+      { name: 'createdAt', keyPath: 'createdAt' },
+    ],
+  },
+  refTexts: {
+    keyPath: 'id',
+    indexes: [{ name: 'addedAt', keyPath: 'addedAt' }],
+  },
   reports: {
     keyPath: 'id',
     indexes: [
@@ -180,6 +193,9 @@ export async function assertSchema(): Promise<void> {
       'version',
       `本地数据库版本（${record.value}）高于当前页面（${SCHEMA_VERSION}），请使用最新版本打开`,
     )
+  }
+  if (Number(record.value) < SCHEMA_VERSION) {
+    await putRecord('meta', { key: 'schemaVersion', value: SCHEMA_VERSION, updatedAt: Date.now() })
   }
 }
 

@@ -10,11 +10,13 @@ import {
 } from './db'
 import type {
   Batch,
+  BatchReport,
   Chapter,
   ComplianceReport,
   GenerationJob,
   HotSource,
   JobStatus,
+  ReferenceDoc,
   Topic,
   Work,
   WorkStatus,
@@ -204,14 +206,58 @@ export const repo = {
   },
 
   putBatch(batch: Batch): Promise<void> {
+    return withReady(() =>
+      putRecord('batches', { ...batch, items: batch.items ?? [], updatedAt: Date.now() }),
+    )
+  },
+
+  /** 写回批次时保留调用方给的 updatedAt，避免每次 tick 都被刷新 */
+  saveBatch(batch: Batch): Promise<void> {
     return withReady(() => putRecord('batches', batch))
+  },
+
+  getBatch(id: string): Promise<Batch | null> {
+    return withReady(async () => {
+      const batch = await getRecord<Batch>('batches', id)
+      return batch ? { ...batch, items: batch.items ?? [] } : null
+    })
   },
 
   listBatches(): Promise<Batch[]> {
     return withReady(async () => {
       const all = await getAll<Batch>('batches')
-      return all.sort((a, b) => b.createdAt - a.createdAt)
+      return all
+        .map((batch) => ({ ...batch, items: batch.items ?? [] }))
+        .sort((a, b) => b.createdAt - a.createdAt)
     })
+  },
+
+  // ---------- 批次报告留档 ----------
+  putBatchReport(report: BatchReport): Promise<void> {
+    return withReady(() => putRecord('batchReports', report))
+  },
+
+  async listBatchReports(batchId?: string): Promise<BatchReport[]> {
+    await readyRepo()
+    const all = batchId
+      ? await getAllByIndex<BatchReport>('batchReports', 'batchId', batchId)
+      : await getAll<BatchReport>('batchReports')
+    return all.sort((a, b) => b.createdAt - a.createdAt)
+  },
+
+  // ---------- 相似度参考库 ----------
+  async listReferences(): Promise<ReferenceDoc[]> {
+    await readyRepo()
+    const all = await getAll<ReferenceDoc>('refTexts')
+    return all.sort((a, b) => b.addedAt - a.addedAt)
+  },
+
+  putReference(doc: ReferenceDoc): Promise<void> {
+    return withReady(() => putRecord('refTexts', doc))
+  },
+
+  deleteReference(id: string): Promise<void> {
+    return withReady(() => deleteRecord('refTexts', id))
   },
 
   // ---------- 报告 ----------

@@ -2722,3 +2722,58 @@ select {
 .diff-col .export-pre {
   max-height: 52vh;
 }
+
+/* ---------- 批量生产与参考库 ---------- */
+.batch-status {
+  display: inline-block;
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.batch-status.is-running,
+.batch-status.is-generating {
+  color: var(--gold);
+}
+.batch-status.is-paused {
+  color: var(--danger);
+}
+.batch-status.is-reviewing {
+  color: var(--accent);
+}
+.batch-status.is-done {
+  color: var(--ok);
+}
+.batch-status.is-failed {
+  color: var(--danger);
+}
+.batch-banner {
+  border: 1px solid color-mix(in srgb, var(--danger) 34%, transparent);
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+.batch-banner strong {
+  color: var(--danger);
+  font-size: 13px;
+}
+.link-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

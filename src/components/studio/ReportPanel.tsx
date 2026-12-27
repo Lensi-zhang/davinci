@@ -124,6 +124,16 @@ export default function ReportPanel({
         能定位到正文片段的问题可「一键重写」：只替换该片段，并自动重跑这一节的规则与相似度复检；结构性、AI 标识类问题需人工判断。
       </p>
 
+      {report.params && (
+        <p className="studio-hint" data-testid="report-params">
+          生成参数：{report.params.lengthTarget} 字 / {report.params.segments} 节 × 约{' '}
+          {report.params.wordsPerSegment} 字 · 风格 {report.params.styleId || '默认'} · 模型{' '}
+          {report.params.model || '未配置'} · 温度 {report.params.temperature ?? '—'} · 提示词{' '}
+          {report.params.promptVersion}
+          {report.batchId ? ` · 批次 ${report.batchId}` : ''}
+        </p>
+      )}
+
       {checklist.length > 0 && (
         <div className="checklist" data-testid="mechanical-checklist">
           <div className="studio-card-head">

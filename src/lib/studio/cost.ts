@@ -1,11 +1,7 @@
 import { countChars } from '../text'
-import type { Usage } from './models'
+import type { PriceEntry, Usage } from './models'
 
-export type PriceEntry = {
-  inPerMillion: number
-  outPerMillion: number
-  currency: 'CNY'
-}
+export type { PriceEntry } from './models'
 
 /**
  * 默认价格表刻意留空：不替用户猜单价。
@@ -34,6 +30,21 @@ export function mergeUsage(a?: Usage, b?: Usage): Usage | undefined {
     totalTokens: (a.totalTokens ?? 0) + (b.totalTokens ?? 0),
     estimated: a.estimated || b.estimated,
   }
+}
+
+/** 批次成本：把所有任务的 usage 相加（同一任务重试只保留最后一条记录） */
+export function sumUsage(list: (Usage | undefined)[]): Usage {
+  const total: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, estimated: false }
+  let seen = false
+  for (const usage of list) {
+    if (!usage) continue
+    seen = true
+    total.promptTokens = (total.promptTokens ?? 0) + (usage.promptTokens ?? 0)
+    total.completionTokens = (total.completionTokens ?? 0) + (usage.completionTokens ?? 0)
+    total.totalTokens = (total.totalTokens ?? 0) + (usage.totalTokens ?? 0)
+    total.estimated = total.estimated || usage.estimated
+  }
+  return seen ? total : { ...total, estimated: true }
 }
 
 export function estimateCostYuan(usage: Usage, price?: PriceEntry): number | null {

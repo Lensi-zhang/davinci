@@ -2,7 +2,7 @@ import { streamChat } from '../../ai'
 import type { ChatMessage, Settings } from '../../types'
 import { countChars, uid } from '../../text'
 import { estimateUsage, mergeUsage } from '../cost'
-import { loadPref } from '../pref'
+import { loadReferenceTexts } from '../references'
 import { repo } from '../repo'
 import { buildMechanicalChecklist } from '../compliance/checklist'
 import { loadRulepack, makeFindingId, rulepackSummary } from '../compliance/rulepack'
@@ -435,7 +435,10 @@ async function runCompliance(job: GenerationJob, ctx: JobContext): Promise<JobOu
       .join('\n')
     if (text.trim()) ownTexts.push({ name: other.title, text })
   }
-  const references = loadPref().referenceTexts.map((item) => ({ name: item.name, text: item.text }))
+  const references = (await loadReferenceTexts()).map((item) => ({
+    name: item.name,
+    text: item.text,
+  }))
 
   ctx.onProgress({ charsDone: 0, charsTarget: 1, stage: '本地相似度比对' })
   findings.push(...buildSimilarityFindings({ chapters, ownTexts, references, rulepack }))
@@ -505,6 +508,7 @@ async function runCompliance(job: GenerationJob, ctx: JobContext): Promise<JobOu
   }
 
   const checklist = buildMechanicalChecklist({ work, chapters, rulepack, findings })
+  const plan = planLength(work.targetWords)
   const report = buildReport({
     work,
     chapters,
@@ -515,6 +519,18 @@ async function runCompliance(job: GenerationJob, ctx: JobContext): Promise<JobOu
     model: ctx.settings.model,
     promptVersion: COMPLIANCE_PROMPT_VERSION,
     jobId: job.id,
+    batchId: job.batchId,
+    params: {
+      model: ctx.settings.model,
+      promptVersion: COMPLIANCE_PROMPT_VERSION,
+      temperature: 0.2,
+      lengthTarget: work.targetWords,
+      segments: plan.segments,
+      wordsPerSegment: plan.wordsPerSegment,
+      styleId: work.styleId,
+      category: work.category,
+      batchId: job.batchId,
+    },
   })
   await repo.addReport(report)
   await repo.pruneReports(work.id, 5)
