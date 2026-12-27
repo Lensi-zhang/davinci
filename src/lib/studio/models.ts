@@ -7,11 +7,69 @@ export const SCHEMA_VERSION = 1
 export const SEGMENT_MIN_WORDS = 900
 export const SEGMENT_MAX_WORDS = 1200
 
-/** 章节过短阈值（合规本地规则） */
+/** 合规本地规则的保底章节下限；实际阈值会随篇幅档位提高 */
 export const CHAPTER_MIN_WORDS = 300
 
 /** 总字数相对目标值的允许偏差 */
 export const TARGET_TOLERANCE = 0.2
+
+/** 番茄短篇口径：短篇按 12000 字以上计 */
+export const SHORT_STORY_MIN_WORDS = 12000
+
+/** 分段数区间：由公式计算后再夹紧 */
+export const MIN_SEGMENTS = 3
+export const MAX_SEGMENTS = 20
+
+export type LengthTierId = 3000 | 5000 | 8000 | 12000
+
+export type LengthPlan = {
+  total: number
+  segments: number
+  wordsPerSegment: number
+  minChapterWords: number
+  tierId?: LengthTierId
+  custom: boolean
+}
+
+export const LENGTH_TIERS: {
+  id: LengthTierId
+  label: string
+  segments: number
+  minChapterWords: number
+}[] = [
+  { id: 3000, label: '3000 字 · 超短篇', segments: 3, minChapterWords: 300 },
+  { id: 5000, label: '5000 字 · 短篇', segments: 5, minChapterWords: 400 },
+  { id: 8000, label: '8000 字 · 短篇', segments: 8, minChapterWords: 500 },
+  { id: 12000, label: '12000 字 · 番茄短篇', segments: 12, minChapterWords: 600 },
+]
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+/**
+ * 篇幅公式：总字数 → 分段数 → 单段目标字数 → 合规下限。
+ * 预设档位有固定分段数；自定义字数按每节约 1000 字推导，并夹在 3–20 段。
+ */
+export function planLength(input: number): LengthPlan {
+  const total = Math.max(SEGMENT_MIN_WORDS * MIN_SEGMENTS, Math.round(Number(input) || 0))
+  const tier = LENGTH_TIERS.find((item) => item.id === total)
+  const segments = tier
+    ? tier.segments
+    : clamp(Math.round(total / 1000), MIN_SEGMENTS, MAX_SEGMENTS)
+  const wordsPerSegment = Math.round(total / segments)
+  const minChapterWords = tier
+    ? tier.minChapterWords
+    : clamp(Math.round(total * 0.05), CHAPTER_MIN_WORDS, 600)
+  return {
+    total,
+    segments,
+    wordsPerSegment,
+    minChapterWords,
+    tierId: tier?.id,
+    custom: !tier,
+  }
+}
 
 /** 任务默认尝试次数：首次 + 1 次重试 */
 export const DEFAULT_MAX_ATTEMPTS = 2
@@ -23,6 +81,101 @@ export type OutlineBeat = {
   title: string
   summary: string
   targetWords: number
+}
+
+export type StoryPosition = {
+  chapterIndex: number
+  chapterTitle: string
+  lastScene: string
+  wordsDone: number
+}
+
+export type StoryConstraints = {
+  pov: string
+  timeline: string
+  style: string
+  mustKeep: string[]
+  taboo: string[]
+}
+
+export type StoryThread = {
+  id: string
+  label: string
+  plantedAt: number
+  payoffAt: number
+  status: 'open' | 'paid'
+}
+
+export type StoryPromise = {
+  chapterIndex: number
+  text: string
+}
+
+export type StoryTruth = {
+  id: string
+  text: string
+  readerKnown: boolean
+  revealAt?: number
+}
+
+/** 故事状态：位置 / 约束 / 伏笔账本 / 下一章承诺 / 作者真相与读者已知 */
+export type StoryState = {
+  version: number
+  updatedAt: number
+  position: StoryPosition
+  constraints: StoryConstraints
+  threads: StoryThread[]
+  promises: StoryPromise[]
+  truths: StoryTruth[]
+}
+
+/** 生成时的上下文装配参数，写进任务 spec，保证重放时使用同一套预算规则 */
+export type StoryContextPlan = {
+  budgetTokens: number
+  positionChars: number
+  threadLimit: number
+  includeTruths: boolean
+}
+
+export const DEFAULT_STORY_CONTEXT_PLAN: StoryContextPlan = {
+  budgetTokens: 1800,
+  positionChars: 480,
+  threadLimit: 8,
+  includeTruths: true,
+}
+
+export const AI_EXPLICIT_TEXT = '本作品由 AI 辅助生成，经人工审校。'
+
+export type AiExplicitLabel = {
+  enabled: boolean
+  text: string
+  position: 'start' | 'end'
+}
+
+export type AiImplicitMeta = {
+  enabled: boolean
+  generator: string
+}
+
+export type AiGenerationRecord = {
+  id: string
+  chapterId: string
+  chapterIndex: number
+  model: string
+  promptVersion: string
+  generatedAt: number
+  jobId?: string
+  chars: number
+  contentHash: string
+  storyStateVersion?: number
+  contextHash?: string
+}
+
+/** 显式标识 + 隐式元数据 + 生成记录（对齐 GB 45438-2025） */
+export type AiLabel = {
+  explicit: AiExplicitLabel
+  implicit: AiImplicitMeta
+  records: AiGenerationRecord[]
 }
 
 export type Work = {
@@ -38,7 +191,10 @@ export type Work = {
   topicId?: string
   outline: OutlineBeat[]
   styleId?: string
-  aiDisclosure: 'declared' | 'undeclared' | 'partial'
+  aiLabel?: AiLabel
+  /** @deprecated 旧数据的三态标识；读取时归一化到 aiLabel */
+  aiDisclosure?: 'declared' | 'undeclared' | 'partial'
+  storyState?: StoryState
   publish?: null
   createdAt: number
   updatedAt: number
@@ -55,7 +211,15 @@ export type Chapter = {
   source: 'manual' | 'job'
   jobId?: string
   aiAssisted: boolean
-  aiMeta?: { model: string; promptVersion: string; generatedAt: number }
+  aiMeta?: {
+    model: string
+    promptVersion: string
+    generatedAt: number
+    jobId?: string
+    contentHash?: string
+    storyStateVersion?: number
+    contextHash?: string
+  }
   updatedAt: number
 }
 
@@ -124,11 +288,14 @@ export type JobSpecData = {
   category?: string
   count?: number
   beatIndex?: number
+  beatCount?: number
   targetWords?: number
   styleId?: string
   segmentIndex?: number
   totalSegments?: number
   instruction?: string
+  contextPlan?: StoryContextPlan
+  storyStateVersion?: number
 }
 
 export type GenerationJob = {
@@ -163,6 +330,16 @@ export type Finding = {
   ruleId?: string
 }
 
+export type ChecklistStatus = 'pass' | 'warn' | 'fail'
+
+/** 机械化审读清单：全部由本地确定性规则计算，不调用模型 */
+export type ChecklistItem = {
+  id: string
+  label: string
+  status: ChecklistStatus
+  detail: string
+}
+
 export type ComplianceReport = {
   id: string
   workId: string
@@ -173,6 +350,7 @@ export type ComplianceReport = {
   overall: 'pass' | 'warn' | 'block'
   scores: { plagiarism: number; sensitive: number; aiPolicy: number }
   findings: Finding[]
+  checklist?: ChecklistItem[]
   stats: { chars: number; segments: number; droppedQuotes: number }
   reviewer?: { decision: 'accepted' | 'waived' | 'need_edit'; note: string; at: number }
   createdAt: number
@@ -183,6 +361,33 @@ export const WORK_STATUS_LABEL: Record<WorkStatus, string> = {
   drafting: '写作中',
   review: '待校对',
   ready: '可导出',
+}
+
+export function createAiLabel(): AiLabel {
+  return {
+    // 默认开启显式标识：只要作品里出现 AI 正文，导出就必须带声明
+    explicit: { enabled: true, text: AI_EXPLICIT_TEXT, position: 'end' },
+    implicit: { enabled: true, generator: '达芬奇 · AI 写作工作室' },
+    records: [],
+  }
+}
+
+export function createStoryState(): StoryState {
+  return {
+    version: 1,
+    updatedAt: Date.now(),
+    position: { chapterIndex: 1, chapterTitle: '', lastScene: '', wordsDone: 0 },
+    constraints: {
+      pov: '第三人称限知，跟随主角',
+      timeline: '顺叙',
+      style: '',
+      mustKeep: [],
+      taboo: [],
+    },
+    threads: [],
+    promises: [],
+    truths: [],
+  }
 }
 
 export function createWork(input: {
@@ -209,7 +414,7 @@ export function createWork(input: {
     topicId: input.topicId,
     outline: [],
     styleId: input.styleId,
-    aiDisclosure: 'undeclared',
+    aiLabel: createAiLabel(),
     publish: null,
     createdAt: now,
     updatedAt: now,

@@ -10,7 +10,11 @@ type Props = {
   chapters: Chapter[]
   report: ComplianceReport | null
   includeAiDisclosure: boolean
+  includeAiMetadata: boolean
+  oneSentencePerLine: boolean
   onToggleDisclosure: (value: boolean) => void
+  onToggleMetadata: (value: boolean) => void
+  onToggleOneSentence: (value: boolean) => void
   onClose: () => void
 }
 
@@ -20,13 +24,22 @@ export default function ExportDialog({
   chapters,
   report,
   includeAiDisclosure,
+  includeAiMetadata,
+  oneSentencePerLine,
   onToggleDisclosure,
+  onToggleMetadata,
+  onToggleOneSentence,
   onClose,
 }: Props) {
   const { showToast } = useToast()
   const { text, warnings } = useMemo(
-    () => buildTomatoText(work, chapters, { includeAiDisclosure }),
-    [work, chapters, includeAiDisclosure],
+    () =>
+      buildTomatoText(work, chapters, {
+        includeAiDisclosure,
+        includeAiMetadata,
+        oneSentencePerLine,
+      }),
+    [work, chapters, includeAiDisclosure, includeAiMetadata, oneSentencePerLine],
   )
 
   const confirmExport = (): boolean => {
@@ -61,7 +74,7 @@ export default function ExportDialog({
     <Modal
       open={open}
       title="导出番茄格式"
-      desc="标题、简介、标签、分节正文、字数与 AI 声明"
+      desc="显式 AI 声明、标题、简介、分节正文、字数与隐式生成信息"
       size="wide"
       onClose={onClose}
       footer={
@@ -82,12 +95,37 @@ export default function ExportDialog({
         <label className="check-row">
           <input
             type="checkbox"
+            data-testid="export-ai-disclosure"
             checked={includeAiDisclosure}
             onChange={(e) => onToggleDisclosure(e.target.checked)}
           />
           <span>
-            附带 AI 生成声明
-            <em>关闭会去掉声明段，但导出前仍会提示「未声明」风险</em>
+            显式 AI 标识
+            <em>正文结尾保留「AI 生成声明」，关闭会去掉声明段但仍会提示风险</em>
+          </span>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            data-testid="export-ai-metadata"
+            checked={includeAiMetadata}
+            onChange={(e) => onToggleMetadata(e.target.checked)}
+          />
+          <span>
+            隐式元数据
+            <em>文件末尾内嵌生成工具、模型、提示词版本与内容摘要</em>
+          </span>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            data-testid="export-one-line"
+            checked={oneSentencePerLine}
+            onChange={(e) => onToggleOneSentence(e.target.checked)}
+          />
+          <span>
+            一句一行排版
+            <em>番茄短篇常见格式，按句末标点断行</em>
           </span>
         </label>
 

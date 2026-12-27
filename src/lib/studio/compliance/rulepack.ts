@@ -1,4 +1,5 @@
 import type { Finding } from '../models'
+import { planLength } from '../models'
 
 export type Rulepack = {
   version: string
@@ -25,7 +26,7 @@ export type Rulepack = {
  * 用户可通过 localStorage 的 davinci.studio.rulepack.v1 覆盖（P2 做设置页导入导出）。
  */
 export const BASELINE_RULEPACK: Rulepack = {
-  version: '2026.12.1',
+  version: '2026.12.2',
   updatedAt: '2026-12-27',
   blockedTerms: ['制毒', '贩毒', '枪支买卖', '赌博网站', '色情交易', '恐怖袭击'],
   warnTerms: ['自杀', '血腥', '虐待', '包养', '洗钱', '高利贷', '传销', '偷渡'],
@@ -63,13 +64,26 @@ export function loadRulepack(): Rulepack {
   }
 }
 
-export function rulepackSummary(rulepack: Rulepack): string {
+export function effectiveChapterMinWords(targetWords: number, rulepack: Rulepack): number {
+  const plan = planLength(targetWords)
+  return Math.max(rulepack.platformRules.chapterMinWords, plan.minChapterWords)
+}
+
+export function rulepackSummary(rulepack: Rulepack, targetWords?: number): string {
+  const minWords =
+    typeof targetWords === 'number'
+      ? effectiveChapterMinWords(targetWords, rulepack)
+      : rulepack.platformRules.chapterMinWords
+  const plan = typeof targetWords === 'number' ? planLength(targetWords) : null
   return [
     `版本 ${rulepack.version}`,
     `敏感词：阻断 ${rulepack.blockedTerms.length} 个 / 提醒 ${rulepack.warnTerms.length} 个`,
-    `简介上限 ${rulepack.platformRules.synopsisMax} 字，单节不少于 ${rulepack.platformRules.chapterMinWords} 字`,
+    `简介上限 ${rulepack.platformRules.synopsisMax} 字，单节不少于 ${minWords} 字`,
+    plan ? `本篇篇幅：${plan.total} 字 / ${plan.segments} 节，单节目标约 ${plan.wordsPerSegment} 字` : '',
     `相似度阈值：提醒 ${rulepack.thresholds.jaccardWarn} / 阻断 ${rulepack.thresholds.jaccardBlock}`,
-  ].join('\n')
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 export function makeFindingId(): string {

@@ -19,9 +19,24 @@ import type {
   Work,
   WorkStatus,
 } from './models'
-import { countWords } from './models'
+import { AI_EXPLICIT_TEXT, countWords, createAiLabel } from './models'
 
 export type WorkQuery = { keyword?: string; status?: WorkStatus; limit?: number }
+
+/** 旧数据只有三态 aiDisclosure，读取时补成显式 + 隐式 + 记录的新结构 */
+function normalizeWork(work: Work): Work {
+  if (work.aiLabel) return work
+  const legacy = work.aiDisclosure ?? 'undeclared'
+  const label = createAiLabel()
+  if (legacy !== 'undeclared') {
+    label.explicit = {
+      enabled: true,
+      text: legacy === 'partial' ? '本文部分内容由 AI 生成，经人工审校。' : AI_EXPLICIT_TEXT,
+      position: 'end',
+    }
+  }
+  return { ...work, aiLabel: label }
+}
 
 let ready: Promise<void> | null = null
 
@@ -49,7 +64,7 @@ export const repo = {
   // ---------- 作品 ----------
   listWorks(query: WorkQuery = {}): Promise<Work[]> {
     return withReady(async () => {
-      const all = await getAll<Work>('works')
+      const all = (await getAll<Work>('works')).map(normalizeWork)
       const keyword = query.keyword?.trim().toLowerCase() ?? ''
       const list = all.filter((work) => {
         if (query.status && work.status !== query.status) return false
@@ -66,11 +81,15 @@ export const repo = {
   },
 
   getWork(id: string): Promise<Work | null> {
-    return withReady(() => getRecord<Work>('works', id))
+    return withReady(async () => {
+      const work = await getRecord<Work>('works', id)
+      return work ? normalizeWork(work) : null
+    })
   },
 
   putWork(work: Work): Promise<void> {
-    return withReady(() => putRecord('works', { ...work, updatedAt: Date.now() }))
+    const normalized = { ...work, aiLabel: work.aiLabel ?? createAiLabel() }
+    return withReady(() => putRecord('works', { ...normalized, updatedAt: Date.now() }))
   },
 
   async deleteWork(id: string): Promise<void> {

@@ -2,8 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage, useChapters, useJobsSnapshot, useLatestReport, useWork } from '../../lib/studio/store'
 import { notifyStudioChange } from '../../lib/studio/bus'
 import { jobs } from '../../lib/studio/jobs/queue'
-import type { Chapter, JobKind, OutlineBeat, Work } from '../../lib/studio/models'
-import { WORK_STATUS_LABEL } from '../../lib/studio/models'
+import type { AiLabel, Chapter, JobKind, OutlineBeat, StoryState, Work } from '../../lib/studio/models'
+import {
+  AI_EXPLICIT_TEXT,
+  DEFAULT_STORY_CONTEXT_PLAN,
+  WORK_STATUS_LABEL,
+  createAiLabel,
+  planLength,
+} from '../../lib/studio/models'
 import { repo } from '../../lib/studio/repo'
 import { loadPref, savePref } from '../../lib/studio/pref'
 import { formatUsage } from '../../lib/studio/cost'
@@ -12,6 +18,7 @@ import type { Settings } from '../../lib/types'
 import { useToast } from '../ToastProvider'
 import ReportPanel from './ReportPanel'
 import ExportDialog from './ExportDialog'
+import StoryStateCard from './StoryStateCard'
 
 type Props = {
   workId: string
@@ -58,6 +65,7 @@ export default function WorkSpace({ workId, settings }: Props) {
     null,
   )
   const [pref, setPref] = useState(() => loadPref())
+  const [aiText, setAiText] = useState(AI_EXPLICIT_TEXT)
   const areaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -65,7 +73,8 @@ export default function WorkSpace({ workId, settings }: Props) {
     setTitle(work.title)
     setSynopsis(work.synopsis)
     setTags(work.tags.join(' '))
-  }, [work?.id])
+    setAiText(work.aiLabel?.explicit.text ?? AI_EXPLICIT_TEXT)
+  }, [work?.id, work?.aiLabel?.explicit.text])
 
   useEffect(() => {
     if (!chapters.length) {
@@ -130,8 +139,10 @@ export default function WorkSpace({ workId, settings }: Props) {
   )
 
   const totalWords = chapters.reduce((sum, chapter) => sum + chapter.words, 0)
-  const target = work?.targetWords ?? 0
+  const plan = planLength(work?.targetWords ?? 0)
+  const target = plan.total
   const percent = target > 0 ? Math.min(100, Math.round((totalWords / target) * 100)) : 0
+  const aiLabel = work?.aiLabel ?? createAiLabel()
 
   const jobForChapter = (chapterId: string) =>
     snapshot.jobs.find(
@@ -156,6 +167,21 @@ export default function WorkSpace({ workId, settings }: Props) {
     }
   }
 
+  const persistLabel = (patch: Partial<AiLabel>) => {
+    persistWork({ aiLabel: { ...aiLabel, ...patch } })
+  }
+
+  const persistStoryState = async (state: StoryState) => {
+    if (!work) return
+    try {
+      await repo.putWork({ ...work, storyState: state })
+      notifyStudioChange()
+      showToast('故事状态已保存')
+    } catch (err) {
+      showToast(errorMessage(err))
+    }
+  }
+
   const generateChapter = async (chapter: Chapter) => {
     if (!work) return
     const beat = work.outline.find((item) => item.index === chapter.index)
@@ -168,6 +194,8 @@ export default function WorkSpace({ workId, settings }: Props) {
           beatIndex: chapter.index,
           targetWords: beat?.targetWords,
           styleId: work.styleId,
+          contextPlan: DEFAULT_STORY_CONTEXT_PLAN,
+          storyStateVersion: work.storyState?.version,
         },
         force: true,
       })
@@ -191,7 +219,13 @@ export default function WorkSpace({ workId, settings }: Props) {
           kind: 'segment',
           workId: work.id,
           chapterId: chapter.id,
-          spec: { beatIndex: chapter.index, targetWords: beat?.targetWords, styleId: work.styleId },
+          spec: {
+            beatIndex: chapter.index,
+            targetWords: beat?.targetWords,
+            styleId: work.styleId,
+            contextPlan: DEFAULT_STORY_CONTEXT_PLAN,
+            storyStateVersion: work.storyState?.version,
+          },
         })
       }
       showToast(`已排队 ${missing.length} 节，按顺序生成`)
@@ -325,7 +359,8 @@ export default function WorkSpace({ workId, settings }: Props) {
         <div className="studio-card-head">
           <h2>进度</h2>
           <span className="card-note">
-            {totalWords.toLocaleString()} / {target.toLocaleString()} 字（{percent}%）
+            {totalWords.toLocaleString()} / {target.toLocaleString()} 字（{percent}%）· {plan.segments} 节 × 约{' '}
+            {plan.wordsPerSegment} 字
           </span>
         </div>
         <div className="studio-progress" style={{ width: '100%' }}>
@@ -363,28 +398,94 @@ export default function WorkSpace({ workId, settings }: Props) {
               spellCheck={false}
             />
           </label>
-          <label className="field">
-            <span>AI 标识</span>
-            <select
-              data-testid="work-disclosure"
-              value={work.aiDisclosure}
+        </div>
+        <div className="ai-label-panel" data-testid="ai-label-panel">
+          <div className="ai-label-head">
+            <strong>AI 标识</strong>
+            <span className="card-note">显式声明 + 隐式元数据 + 生成记录（对齐 GB 45438-2025）</span>
+          </div>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              data-testid="ai-explicit"
+              checked={aiLabel.explicit.enabled}
               onChange={(e) =>
-                persistWork({ aiDisclosure: e.target.value as Work['aiDisclosure'] })
+                persistLabel({
+                  explicit: { ...aiLabel.explicit, enabled: e.target.checked },
+                })
               }
-            >
-              <option value="undeclared">未声明</option>
-              <option value="partial">部分 AI 参与</option>
-              <option value="declared">已声明 AI 参与</option>
-            </select>
+            />
+            <span>
+              显式标识
+              <em>导出时在正文结尾添加文字声明，默认开启</em>
+            </span>
           </label>
+          <input
+            className="ai-text-input"
+            data-testid="ai-explicit-text"
+            value={aiText}
+            onChange={(e) => setAiText(e.target.value)}
+            onBlur={() =>
+              persistLabel({
+                explicit: {
+                  ...aiLabel.explicit,
+                  text: aiText.trim() || '本作品由 AI 辅助生成，经人工审校。',
+                },
+              })
+            }
+            spellCheck={false}
+          />
+          <label className="check-row">
+            <input
+              type="checkbox"
+              data-testid="ai-metadata"
+              checked={aiLabel.implicit.enabled}
+              onChange={(e) =>
+                persistLabel({
+                  implicit: { ...aiLabel.implicit, enabled: e.target.checked },
+                })
+              }
+            />
+            <span>
+              隐式元数据
+              <em>导出文件末尾内嵌生成工具、模型、提示词版本与内容摘要</em>
+            </span>
+          </label>
+          <p className="studio-hint">
+            生成记录 {aiLabel.records.length} 条
+            {aiLabel.records.length
+              ? ` · 最近：${aiLabel.records[aiLabel.records.length - 1].model} / ${new Date(
+                  aiLabel.records[aiLabel.records.length - 1].generatedAt,
+                ).toLocaleString()}`
+              : ' · 生成正文后自动记录'}
+          </p>
         </div>
       </section>
+
+      {work.storyState ? (
+        <StoryStateCard
+          work={work}
+          state={work.storyState}
+          activeIndex={activeChapter?.index ?? work.storyState.position.chapterIndex}
+          onSave={persistStoryState}
+        />
+      ) : (
+        <section className="studio-card">
+          <div className="studio-card-head">
+            <h2>故事状态</h2>
+            <span className="card-note">大纲生成后初始化</span>
+          </div>
+          <p className="studio-hint">
+            位置 / 约束 / 伏笔账本 / 下一章承诺 / 作者真相与读者已知会在大纲生成后建立，并按 token 预算切片注入后续章节。
+          </p>
+        </section>
+      )}
 
       <section className="studio-card">
         <div className="studio-card-head">
           <h2>大纲</h2>
           <span className="card-note">
-            {work.outline.length} 节
+            {work.outline.length} / {plan.segments} 节 · 单节目标约 {plan.wordsPerSegment} 字
             <button
               className="btn btn-outline btn-sm"
               style={{ marginLeft: 10 }}
@@ -537,7 +638,13 @@ export default function WorkSpace({ workId, settings }: Props) {
       </section>
 
       {report ? (
-        <ReportPanel report={report} chapters={chapters} onLocate={locate} onReview={review} />
+        <ReportPanel
+          report={report}
+          chapters={chapters}
+          work={work}
+          onLocate={locate}
+          onReview={review}
+        />
       ) : (
         <section className="studio-card">
           <div className="studio-card-head">
@@ -556,8 +663,20 @@ export default function WorkSpace({ workId, settings }: Props) {
         chapters={chapters}
         report={report}
         includeAiDisclosure={pref.exportIncludeAiDisclosure}
+        includeAiMetadata={pref.exportIncludeAiMetadata}
+        oneSentencePerLine={pref.exportOneSentencePerLine}
         onToggleDisclosure={(value) => {
           const next = { ...pref, exportIncludeAiDisclosure: value }
+          setPref(next)
+          savePref(next)
+        }}
+        onToggleMetadata={(value) => {
+          const next = { ...pref, exportIncludeAiMetadata: value }
+          setPref(next)
+          savePref(next)
+        }}
+        onToggleOneSentence={(value) => {
+          const next = { ...pref, exportOneSentencePerLine: value }
           setPref(next)
           savePref(next)
         }}

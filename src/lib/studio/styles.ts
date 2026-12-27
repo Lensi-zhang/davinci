@@ -48,6 +48,14 @@ export const STYLE_PRESETS: StylePreset[] = [
     promptHint:
       '语言半文半白但通顺，礼法与身份关系要清晰；冲突通过称谓、座次、赏赐等细节体现，不做现代口语化表达。',
   },
+  {
+    id: 'natural',
+    name: '自然口语',
+    desc: '文风自然化：长短句交替，少套话',
+    temperature: 0.9,
+    promptHint:
+      '只做文风自然化：长短句交替，多用具体动作与生活细节，少用「与此同时」「不禁」这类套话，避免整齐排比与总结式收尾；不针对任何检测工具做改写。',
+  },
 ]
 
 export function getStyle(id?: string): StylePreset {

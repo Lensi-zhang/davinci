@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import type { Chapter, ComplianceReport, Finding } from '../../lib/studio/models'
+import { useMemo, useState } from 'react'
+import type { Chapter, ComplianceReport, Finding, Work } from '../../lib/studio/models'
+import { buildMechanicalChecklist } from '../../lib/studio/compliance/checklist'
+import { loadRulepack } from '../../lib/studio/compliance/rulepack'
 
 const LEVEL_LABEL: Record<Finding['level'], string> = {
   block: '阻断',
@@ -23,13 +25,31 @@ const DECISION_LABEL: Record<NonNullable<ComplianceReport['reviewer']>['decision
 type Props = {
   report: ComplianceReport
   chapters: Chapter[]
+  work?: Work | null
   onLocate?: (chapterId: string, start: number, quote: string) => void
   onReview?: (decision: 'accepted' | 'waived' | 'need_edit', note: string) => void
 }
 
-export default function ReportPanel({ report, chapters, onLocate, onReview }: Props) {
+const CHECK_LABEL: Record<NonNullable<ComplianceReport['checklist']>[number]['status'], string> = {
+  pass: '通过',
+  warn: '提醒',
+  fail: '不通过',
+}
+
+export default function ReportPanel({ report, chapters, work, onLocate, onReview }: Props) {
   const [filter, setFilter] = useState<'all' | Finding['level']>('all')
   const [note, setNote] = useState(report.reviewer?.note ?? '')
+
+  const checklist = useMemo(() => {
+    if (report.checklist?.length) return report.checklist
+    if (!work) return []
+    return buildMechanicalChecklist({
+      work,
+      chapters,
+      rulepack: loadRulepack(),
+      findings: report.findings,
+    })
+  }, [report, work, chapters])
 
   const chapterIndex = new Map(chapters.map((chapter) => [chapter.id, chapter.index]))
   const findings =
@@ -89,6 +109,31 @@ export default function ReportPanel({ report, chapters, onLocate, onReview }: Pr
       <p className="studio-hint">
         报告只是风险提示，不等同于平台审核结果。模型给出的引用若在原文中找不到会被丢弃（见「丢弃的无效引用」）。
       </p>
+
+      {checklist.length > 0 && (
+        <div className="checklist" data-testid="mechanical-checklist">
+          <div className="studio-card-head">
+            <h2>机械化审读清单</h2>
+            <span className="card-note">
+              本地确定性检查 ·{' '}
+              {checklist.filter((item) => item.status === 'fail').length} 项不通过
+            </span>
+          </div>
+          <ul className="checklist-list">
+            {checklist.map((item) => (
+              <li
+                key={item.id}
+                className={`checklist-item is-${item.status}`}
+                data-testid="checklist-item"
+              >
+                <span className="checklist-badge">{CHECK_LABEL[item.status]}</span>
+                <span className="checklist-label">{item.label}</span>
+                <span className="checklist-detail">{item.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="studio-chips">
         {(['all', 'block', 'warn', 'info'] as const).map((level) => (

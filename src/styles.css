@@ -2470,3 +2470,134 @@ select {
   background: var(--accent);
   transition: width 0.25s;
 }
+
+/* V1.1 故事状态卡 / AI 标识 / 机械化审读清单 */
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+.status-block {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--panel-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.status-block b {
+  font-family: var(--serif);
+  font-size: 13px;
+  color: var(--ink);
+}
+.status-block p {
+  margin: 0;
+  line-height: 1.55;
+}
+.status-label {
+  font-size: 10.5px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+.status-line {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ai-label-panel {
+  border-top: 1px dashed var(--line);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ai-label-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ai-label-head strong {
+  font-family: var(--serif);
+  font-size: 13px;
+}
+.ai-text-input {
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-soft);
+  padding: 0 8px;
+  font-size: 12.5px;
+  color: var(--ink);
+  outline: none;
+}
+.ai-text-input:focus {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+.story-state-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.checklist {
+  border-top: 1px dashed var(--line);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.checklist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.checklist-item {
+  display: grid;
+  grid-template-columns: 52px 1fr auto;
+  gap: 8px;
+  align-items: baseline;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--panel-soft);
+  font-size: 12px;
+}
+.checklist-badge {
+  font-size: 10.5px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  text-align: center;
+  padding: 1px 0;
+}
+.checklist-item.is-pass .checklist-badge {
+  color: var(--ok);
+}
+.checklist-item.is-warn .checklist-badge {
+  color: var(--gold);
+}
+.checklist-item.is-fail .checklist-badge {
+  color: var(--danger);
+}
+.checklist-label {
+  color: var(--ink);
+}
+.checklist-detail {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
+}
+@media (max-width: 640px) {
+  .checklist-item {
+    grid-template-columns: 48px 1fr;
+  }
+  .checklist-detail {
+    grid-column: 2;
+    text-align: left;
+  }
+}

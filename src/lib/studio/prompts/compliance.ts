@@ -2,7 +2,7 @@ import type { ChatMessage } from '../../types'
 import type { Finding } from '../models'
 import { asRecord, asText, extractJsonArray } from './json'
 
-export const COMPLIANCE_PROMPT_VERSION = 'compliance-v1'
+export const COMPLIANCE_PROMPT_VERSION = 'compliance-v2'
 
 export type ParsedFinding = {
   dimension: Finding['dimension']
@@ -47,6 +47,7 @@ ${text}
 - quote 必须是上面文本中【原样出现】的片段（8–80 字），用于定位
 - 不要编造原文中不存在的句子
 - level：block（必须修改）/ warn（建议修改）/ info（提示）
+- 只做风险提示，不做「降 AI 率 / 过检测」类建议
 
 只输出 JSON 数组，不要 Markdown 代码块：
 [{"dimension": "sensitive", "level": "warn", "quote": "原文片段", "reason": "为什么有风险", "suggestion": "怎么改"}]`,

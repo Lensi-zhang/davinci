@@ -4,6 +4,7 @@ import { countChars, uid } from '../../text'
 import { estimateUsage, mergeUsage } from '../cost'
 import { loadPref } from '../pref'
 import { repo } from '../repo'
+import { buildMechanicalChecklist } from '../compliance/checklist'
 import { loadRulepack, makeFindingId, rulepackSummary } from '../compliance/rulepack'
 import { scanLocalRules } from '../compliance/rules'
 import { buildReport, buildSimilarityFindings, validateQuoteFindings } from '../compliance/scoring'
@@ -18,8 +19,18 @@ import { buildTopicMessages, parseTopics } from '../prompts/topic'
 import { rankingToPrompt } from '../ranking'
 import { getStyle } from '../styles'
 import {
+  advanceStoryState,
+  assembleStoryContext,
+  buildInitialStoryState,
+  hashText,
+} from '../story'
+import {
+  DEFAULT_STORY_CONTEXT_PLAN,
+  createAiLabel,
   createChapter,
   distributeTargets,
+  planLength,
+  type AiGenerationRecord,
   type Chapter,
   type Finding,
   type GenerationJob,
@@ -36,6 +47,9 @@ export type JobContext = {
 }
 
 export type JobOutcome = { usage?: Usage }
+
+/** JSON 解析失败时的有界修复次数：只在原任务内再请求一次，不无限重试 */
+const MAX_REPAIR_ATTEMPTS = 1
 
 async function streamText(input: {
   settings: Settings
@@ -70,6 +84,51 @@ async function streamText(input: {
   return { text, usage: usage ?? estimateUsage(promptText, text) }
 }
 
+/**
+ * 生成 JSON 类结果：解析失败时做一次有界修复（把原输出回给模型并只要求修复格式），
+ * 修复仍失败就抛错让队列重试；任何情况下都不写入占位内容。
+ */
+async function streamJson<T>(input: {
+  settings: Settings
+  messages: ChatMessage[]
+  signal: AbortSignal
+  temperature: number
+  parse: (text: string) => T
+  onProgress?: (chars: number) => void
+  onDelta?: (text: string, chars: number) => void
+}): Promise<{ data: T; usage?: Usage }> {
+  let usage: Usage | undefined
+  let messages = input.messages
+
+  for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt += 1) {
+    if (input.signal.aborted) throw new DOMException('请求已取消', 'AbortError')
+    const { text, usage: chunkUsage } = await streamText({
+      settings: input.settings,
+      messages,
+      signal: input.signal,
+      temperature: attempt === 0 ? input.temperature : 0.2,
+      onProgress: input.onProgress ?? (() => {}),
+      onDelta: input.onDelta,
+    })
+    usage = mergeUsage(usage, chunkUsage)
+    try {
+      return { data: input.parse(text), usage }
+    } catch (err) {
+      if (attempt >= MAX_REPAIR_ATTEMPTS) throw err
+      messages = [
+        ...input.messages,
+        { role: 'assistant', content: text.slice(0, 4000) },
+        {
+          role: 'user',
+          content: `上面的输出无法解析（${(err as Error).message}）。请只输出符合要求的合法 JSON，不要解释、不要 Markdown 代码块、不要省略字段。`,
+        },
+      ]
+    }
+  }
+
+  throw new Error('模型输出无法解析，请重试')
+}
+
 async function runTopic(job: GenerationJob, ctx: JobContext): Promise<JobOutcome> {
   const source = job.spec.hotSourceId ? await repo.getHotSource(job.spec.hotSourceId) : null
   const category = job.spec.category || '都市'
@@ -84,17 +143,18 @@ async function runTopic(job: GenerationJob, ctx: JobContext): Promise<JobOutcome
     styleHint: style.promptHint,
   })
 
-  ctx.onProgress({ charsDone: 0, charsTarget: 600, stage: '生成选题卡' })
-  const { text, usage } = await streamText({
+  const stage = '生成选题卡'
+  ctx.onProgress({ charsDone: 0, charsTarget: 600, stage })
+  const { data: parsed, usage } = await streamJson({
     settings: ctx.settings,
     messages,
     signal: ctx.signal,
     temperature: 0.9,
-    onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: 600, stage: '生成选题卡' }),
+    parse: parseTopics,
+    onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: 600, stage }),
     onDelta: ctx.onDelta,
   })
 
-  const parsed = parseTopics(text)
   const now = Date.now()
   for (const item of parsed) {
     const topic: Topic = {
@@ -124,6 +184,7 @@ async function runOutline(job: GenerationJob, ctx: JobContext): Promise<JobOutco
 
   const topic = work.topicId ? await repo.getTopic(work.topicId) : null
   const style = getStyle(work.styleId)
+  const plan = planLength(work.targetWords)
   const seedTopic: Topic =
     topic ?? {
       id: '',
@@ -140,30 +201,29 @@ async function runOutline(job: GenerationJob, ctx: JobContext): Promise<JobOutco
       createdAt: work.createdAt,
     }
 
-  const beatCount = 6
   const messages = buildOutlineMessages({
     systemPrompt: ctx.settings.systemPrompt,
     topic: seedTopic,
-    lengthTarget: work.targetWords,
-    beatCount,
+    plan,
     styleHint: style.promptHint,
   })
 
-  ctx.onProgress({ charsDone: 0, charsTarget: 800, stage: '生成大纲' })
-  const { text, usage } = await streamText({
+  const stage = '生成大纲'
+  const target = Math.max(800, plan.segments * 120)
+  ctx.onProgress({ charsDone: 0, charsTarget: target, stage })
+  const { data: parsed, usage } = await streamJson({
     settings: ctx.settings,
     messages,
     signal: ctx.signal,
     temperature: 0.7,
-    onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: 800, stage: '生成大纲' }),
+    parse: (text) => parseBeats(text, plan.segments),
+    onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: target, stage }),
     onDelta: ctx.onDelta,
   })
 
-  const parsed = parseBeats(text)
   const even = distributeTargets(work.targetWords, parsed.length)
   const modelTotal = parsed.reduce((sum, beat) => sum + (beat.targetWords ?? 0), 0)
-  const trustModel =
-    modelTotal >= work.targetWords * 0.6 && modelTotal <= work.targetWords * 1.4
+  const trustModel = modelTotal >= work.targetWords * 0.6 && modelTotal <= work.targetWords * 1.4
 
   const outline: OutlineBeat[] = parsed.map((beat, i) => ({
     index: i + 1,
@@ -188,9 +248,17 @@ async function runOutline(job: GenerationJob, ctx: JobContext): Promise<JobOutco
     await repo.putChapters(outline.map((beat) => createChapter(work.id, beat.index, beat.title)))
   }
 
+  const storyState = buildInitialStoryState({
+    work,
+    topic,
+    outline,
+    styleHint: style.promptHint,
+  })
+
   await repo.putWork({
     ...work,
     outline,
+    storyState,
     synopsis: work.synopsis.trim() || seedTopic.hook.slice(0, 300),
     updatedAt: Date.now(),
   })
@@ -220,6 +288,20 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
   const nextBeat = work.outline.find((item) => item.index === chapter.index + 1)
   const style = getStyle(work.styleId)
   const targetWords = job.spec.targetWords ?? beat.targetWords ?? 1000
+  const contextPlan = job.spec.contextPlan ?? DEFAULT_STORY_CONTEXT_PLAN
+
+  const topic = work.topicId ? await repo.getTopic(work.topicId) : null
+  const storyState =
+    work.storyState ??
+    buildInitialStoryState({
+      work,
+      topic,
+      outline: work.outline,
+      styleHint: style.promptHint,
+    })
+  const storyContext = assembleStoryContext(storyState, chapter.index, contextPlan, {
+    previousTail,
+  })
 
   await repo.putChapter({ ...chapter, status: 'generating', jobId: job.id })
 
@@ -231,7 +313,7 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
     styleHint: style.promptHint,
     beat,
     nextBeatTitle: nextBeat?.title,
-    previousTail,
+    storyContext: storyContext.text,
     targetWords,
   })
 
@@ -251,6 +333,23 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
     const content = sanitizeSegment(text)
     if (countChars(content) < 200) throw new Error('模型输出为空或过短，本节需要重试')
 
+    const nextState = advanceStoryState({ work: { ...work, storyState }, chapters, chapter, content })
+    const aiLabel = work.aiLabel ?? createAiLabel()
+    const record: AiGenerationRecord = {
+      id: uid('gen'),
+      chapterId: chapter.id,
+      chapterIndex: chapter.index,
+      model: ctx.settings.model,
+      promptVersion: SEGMENT_PROMPT_VERSION,
+      generatedAt: Date.now(),
+      jobId: job.id,
+      chars: countChars(content),
+      contentHash: hashText(content),
+      storyStateVersion: nextState.version,
+      contextHash: storyContext.hash,
+    }
+    const nextLabel = { ...aiLabel, records: [...aiLabel.records, record].slice(-200) }
+
     await repo.putChapter({
       ...chapter,
       content,
@@ -261,9 +360,14 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
       aiMeta: {
         model: ctx.settings.model,
         promptVersion: SEGMENT_PROMPT_VERSION,
-        generatedAt: Date.now(),
+        generatedAt: record.generatedAt,
+        jobId: job.id,
+        contentHash: record.contentHash,
+        storyStateVersion: nextState.version,
+        contextHash: storyContext.hash,
       },
     })
+    await repo.putWork({ ...work, storyState: nextState, aiLabel: nextLabel })
     await repo.recalcWorkWords(work.id)
     return { usage }
   } catch (err) {
@@ -348,18 +452,18 @@ async function runCompliance(job: GenerationJob, ctx: JobContext): Promise<JobOu
         systemPrompt: ctx.settings.systemPrompt,
         chunkLabel: `第 ${chunk.chapterIndex} 节 · 第 ${i + 1}/${chunks.length} 段`,
         text: chunk.text,
-        ruleSummary: rulepackSummary(rulepack),
+        ruleSummary: rulepackSummary(rulepack, work.targetWords),
       })
       try {
-        const { text, usage: chunkUsage } = await streamText({
+        const { data: parsed, usage: chunkUsage } = await streamJson({
           settings: ctx.settings,
           messages,
           signal: ctx.signal,
           temperature: 0.2,
-          onProgress: () => {},
+          parse: parseFindings,
         })
         usage = mergeUsage(usage, chunkUsage)
-        const parsed = parseFindings(text).map((item) => ({
+        const mapped = parsed.map((item) => ({
           id: makeFindingId(),
           dimension: item.dimension,
           level: item.level,
@@ -370,11 +474,12 @@ async function runCompliance(job: GenerationJob, ctx: JobContext): Promise<JobOu
           suggestion: item.suggestion,
           source: 'model' as const,
         }))
-        const validated = validateQuoteFindings(parsed, chapterText)
+        const validated = validateQuoteFindings(mapped, chapterText)
         droppedQuotes += validated.dropped
         findings.push(...validated.kept)
       } catch (err) {
         if ((err as Error).name === 'AbortError') throw err
+        // 单段审校失败只记录诊断，不伪造问题条目，也不影响其他分段
         findings.push({
           id: makeFindingId(),
           dimension: 'format',
@@ -392,10 +497,12 @@ async function runCompliance(job: GenerationJob, ctx: JobContext): Promise<JobOu
     }
   }
 
+  const checklist = buildMechanicalChecklist({ work, chapters, rulepack, findings })
   const report = buildReport({
     work,
     chapters,
     findings,
+    checklist,
     droppedQuotes,
     rulepack,
     model: ctx.settings.model,

@@ -5,7 +5,14 @@ import { uid } from '../../lib/text'
 import { navigate } from '../../lib/useHashRoute'
 import { notifyStudioChange } from '../../lib/studio/bus'
 import { jobs } from '../../lib/studio/jobs/queue'
-import { createWork, type HotSource, type Topic } from '../../lib/studio/models'
+import {
+  LENGTH_TIERS,
+  SHORT_STORY_MIN_WORDS,
+  createWork,
+  planLength,
+  type HotSource,
+  type Topic,
+} from '../../lib/studio/models'
 import { parseRanking, type RankingParseResult } from '../../lib/studio/ranking'
 import { repo } from '../../lib/studio/repo'
 import { STYLE_PRESETS } from '../../lib/studio/styles'
@@ -22,7 +29,7 @@ type Props = {
   onOpenSettings: () => void
 }
 
-const LENGTH_OPTIONS = [3000, 4000, 5000, 6000]
+const LENGTH_OPTIONS = LENGTH_TIERS
 
 function todayLabel(): string {
   const now = new Date()
@@ -44,9 +51,16 @@ export default function TopicBoard({ settings, onOpenSettings }: Props) {
   const [category, setCategory] = useState(CATEGORIES[0])
   const [styleId, setStyleId] = useState(STYLE_PRESETS[0].id)
   const [count, setCount] = useState(4)
-  const [lengthTarget, setLengthTarget] = useState(5000)
+  const [lengthTarget, setLengthTarget] = useState<number>(12000)
+  const [customMode, setCustomMode] = useState(false)
+  const [customLength, setCustomLength] = useState('15000')
   const [selectedTopicId, setSelectedTopicId] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const effectiveLength = customMode
+    ? Math.max(3000, Math.round(Number(customLength) || 12000))
+    : lengthTarget
+  const plan = planLength(effectiveLength)
 
   const topicJob = snapshot.jobs.find(
     (job) => job.kind === 'topic' && (job.status === 'queued' || job.status === 'running'),
@@ -143,7 +157,7 @@ export default function TopicBoard({ settings, onOpenSettings }: Props) {
       const work = createWork({
         title,
         category: selectedTopic.category,
-        targetWords: lengthTarget,
+        targetWords: plan.total,
         styleId,
         topicId: selectedTopic.id,
         tags: selectedTopic.tags,
@@ -363,23 +377,44 @@ export default function TopicBoard({ settings, onOpenSettings }: Props) {
       <section className="studio-card">
         <div className="studio-card-head">
           <h2>③ 大纲与作品</h2>
-          <span className="card-note">5–8 节，每节目标字数由总字数均分</span>
+          <span className="card-note">分段数与单节字数按档位公式计算</span>
         </div>
         <div className="studio-row">
           <label className="field">
-            <span>总字数</span>
+            <span>篇幅档位</span>
             <select
               data-testid="length-select"
-              value={lengthTarget}
-              onChange={(e) => setLengthTarget(Number(e.target.value))}
+              value={customMode ? 'custom' : String(lengthTarget)}
+              onChange={(e) => {
+                if (e.target.value === 'custom') {
+                  setCustomMode(true)
+                  return
+                }
+                setCustomMode(false)
+                setLengthTarget(Number(e.target.value))
+              }}
             >
-              {LENGTH_OPTIONS.map((value) => (
-                <option key={value} value={value}>
-                  {value} 字
+              {LENGTH_OPTIONS.map((tier) => (
+                <option key={tier.id} value={tier.id}>
+                  {tier.label}
                 </option>
               ))}
+              <option value="custom">自定义字数…</option>
             </select>
           </label>
+          {customMode && (
+            <label className="field">
+              <span>自定义总字数（≥3000）</span>
+              <input
+                data-testid="length-custom"
+                type="number"
+                min={3000}
+                step={500}
+                value={customLength}
+                onChange={(e) => setCustomLength(e.target.value)}
+              />
+            </label>
+          )}
           <button
             className="btn btn-primary btn-sm"
             data-testid="gen-outline"
@@ -392,8 +427,14 @@ export default function TopicBoard({ settings, onOpenSettings }: Props) {
             {selectedTopic ? `已选中「${selectedTopic.title}」` : '先在②中选中一张选题卡'}
           </span>
         </div>
+        <p className="studio-hint" data-testid="length-plan">
+          预计 {plan.segments} 节 × 约 {plan.wordsPerSegment} 字，单节合规下限 {plan.minChapterWords} 字
+          {plan.total < SHORT_STORY_MIN_WORDS
+            ? `（番茄短篇口径为 ${SHORT_STORY_MIN_WORDS} 字以上，发布前请确认平台分类）`
+            : '（符合番茄短篇口径）'}
+        </p>
         <p className="studio-hint">
-          大纲生成后进入作品工作台，逐节生成正文（每节 900–1200 字）；中途失败只重跑那一节，关掉标签页后重开可续跑。
+          大纲生成后进入作品工作台，逐节生成正文；中途失败只重跑那一节，关掉标签页后重开可续跑。
         </p>
       </section>
     </div>

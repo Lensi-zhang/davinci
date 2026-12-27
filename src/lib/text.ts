@@ -42,6 +42,24 @@ export function clip(text: string, limit: number): string {
   return `${text.slice(0, limit)}\n\n（以上为节选，原文已超出单次处理长度）`
 }
 
+/** 番茄短篇常见的「一句一行」排版：按句末标点断行，保留对话引号 */
+export function toOneSentencePerLine(text: string): string {
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\n{2,}/g, '\n').trim()
+  if (!normalized) return ''
+  const lines = normalized
+    .split('\n')
+    .flatMap((line) => {
+      const clean = line.trim()
+      if (!clean) return []
+      return clean
+        .replace(/([。！？!?…]+[」』”"']?)/g, '$1\n')
+        .split('\n')
+        .map((item) => item.trim())
+        .filter(Boolean)
+    })
+  return lines.join('\n')
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')

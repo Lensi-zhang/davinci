@@ -1,4 +1,4 @@
-import type { Chapter, ComplianceReport, Finding, Work } from '../models'
+import type { Chapter, ChecklistItem, ComplianceReport, Finding, Work } from '../models'
 import { countChars, uid } from '../../text'
 import { makeFindingId, type Rulepack } from './rulepack'
 import { compareWithOwn, compareWithReferences, splitParagraphs } from './similarity'
@@ -154,6 +154,7 @@ export function buildReport(input: {
   work: Work
   chapters: Chapter[]
   findings: Finding[]
+  checklist?: ChecklistItem[]
   droppedQuotes: number
   rulepack: Rulepack
   model: string
@@ -173,6 +174,7 @@ export function buildReport(input: {
     overall,
     scores,
     findings: merged.sort((a, b) => LEVEL_ORDER[b.level] - LEVEL_ORDER[a.level]),
+    checklist: input.checklist,
     stats: { chars, segments: input.chapters.length, droppedQuotes: input.droppedQuotes },
     createdAt: Date.now(),
   }

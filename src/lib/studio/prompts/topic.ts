@@ -1,7 +1,7 @@
 import type { ChatMessage } from '../../types'
 import { asRecord, asText, asTextList, extractJsonArray } from './json'
 
-export const TOPIC_PROMPT_VERSION = 'topic-v1'
+export const TOPIC_PROMPT_VERSION = 'topic-v2'
 
 export type ParsedTopic = {
   title: string
@@ -37,6 +37,7 @@ ${rankingText || '（本次没有榜单条目，按题材常规趋势处理）'}
 
 写作风格要求：${styleHint}
 
+番茄短篇口径：短篇按 12000 字以上计，选题要能在一万字上下完成完整闭环，不依赖长篇铺垫。
 只输出 JSON 数组，不要 Markdown 代码块，不要任何解释。每个对象字段：
 {
   "title": "选题名（12 字以内）",

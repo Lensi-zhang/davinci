@@ -10,11 +10,15 @@ export type ReferenceText = {
 
 export type StudioPref = {
   exportIncludeAiDisclosure: boolean
+  exportIncludeAiMetadata: boolean
+  exportOneSentencePerLine: boolean
   referenceTexts: ReferenceText[]
 }
 
 export const defaultPref: StudioPref = {
   exportIncludeAiDisclosure: true,
+  exportIncludeAiMetadata: true,
+  exportOneSentencePerLine: true,
   referenceTexts: [],
 }
 
@@ -28,6 +32,14 @@ export function loadPref(): StudioPref {
         typeof parsed.exportIncludeAiDisclosure === 'boolean'
           ? parsed.exportIncludeAiDisclosure
           : defaultPref.exportIncludeAiDisclosure,
+      exportIncludeAiMetadata:
+        typeof parsed.exportIncludeAiMetadata === 'boolean'
+          ? parsed.exportIncludeAiMetadata
+          : defaultPref.exportIncludeAiMetadata,
+      exportOneSentencePerLine:
+        typeof parsed.exportOneSentencePerLine === 'boolean'
+          ? parsed.exportOneSentencePerLine
+          : defaultPref.exportOneSentencePerLine,
       referenceTexts: Array.isArray(parsed.referenceTexts)
         ? parsed.referenceTexts.filter((item) => item && typeof item.text === 'string')
         : [],

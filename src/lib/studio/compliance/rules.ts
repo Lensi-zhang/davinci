@@ -1,5 +1,5 @@
 import { countWords, type Chapter, type Finding, type Work } from '../models'
-import { makeFindingId, type Rulepack } from './rulepack'
+import { effectiveChapterMinWords, makeFindingId, type Rulepack } from './rulepack'
 
 function finding(input: Omit<Finding, 'id' | 'source'> & { id?: string }): Finding {
   const { id, ...rest } = input
@@ -41,7 +41,12 @@ function termFindings(chapter: Chapter, terms: string[], level: 'block' | 'warn'
   return result
 }
 
-function formatFindings(work: Work, chapters: Chapter[], rulepack: Rulepack): Finding[] {
+function formatFindings(
+  work: Work,
+  chapters: Chapter[],
+  rulepack: Rulepack,
+  minChapterWords: number,
+): Finding[] {
   const result: Finding[] = []
   const rules = rulepack.platformRules
 
@@ -103,7 +108,7 @@ function formatFindings(work: Work, chapters: Chapter[], rulepack: Rulepack): Fi
       continue
     }
     const words = countWords(chapter.content)
-    if (words < rules.chapterMinWords) {
+    if (words < minChapterWords) {
       result.push(
         finding({
           dimension: 'format',
@@ -112,7 +117,7 @@ function formatFindings(work: Work, chapters: Chapter[], rulepack: Rulepack): Fi
           quote: chapter.content.trim().slice(0, 40),
           occurrence: 1,
           start: 0,
-          reason: `本节 ${words} 字，低于规则包下限 ${rules.chapterMinWords}`,
+          reason: `本节 ${words} 字，低于当前篇幅档位下限 ${minChapterWords}`,
           suggestion: '补充细节或合并到相邻章节',
           ruleId: 'format.chapter.short',
         }),
@@ -149,46 +154,67 @@ function aiPolicyFindings(work: Work, chapters: Chapter[]): Finding[] {
   const aiChapters = chapters.filter((chapter) => chapter.aiAssisted)
   if (!aiChapters.length) return []
 
-  if (work.aiDisclosure === 'undeclared') {
-    const first = aiChapters[0]
+  const label = work.aiLabel
+  const first = aiChapters[0]
+  const quote = first.content.trim().slice(0, 40) || first.title
+
+  if (!label?.explicit.enabled) {
     return [
       finding({
         dimension: 'aiPolicy',
         level: 'warn',
         chapterId: first.id,
-        quote: first.content.trim().slice(0, 40) || first.title,
+        quote,
         occurrence: 1,
         start: 0,
-        reason: `已有 ${aiChapters.length} 节由 AI 生成，但作品未声明 AI 参与`,
-        suggestion: '在导出时保留 AI 生成声明，并在平台发布时按规则标识',
-        ruleId: 'ai.disclosure.undeclared',
+        reason: `已有 ${aiChapters.length} 节由 AI 生成，但未开启显式标识（GB 45438-2025）`,
+        suggestion: '在作品页开启「显式标识」，导出时会保留 AI 生成声明',
+        ruleId: 'ai.explicit.missing',
       }),
     ]
   }
-  if (work.aiDisclosure === 'partial') {
-    const first = aiChapters[0]
-    return [
+  const result: Finding[] = []
+  if (!label.implicit.enabled) {
+    result.push(
       finding({
         dimension: 'aiPolicy',
         level: 'info',
         chapterId: first.id,
-        quote: first.content.trim().slice(0, 40) || first.title,
+        quote,
         occurrence: 1,
         start: 0,
-        reason: '作品声明为部分 AI 参与，建议核对每节的实际来源',
-        suggestion: '确认未声明 AI 的章节确实为人工写作',
-        ruleId: 'ai.disclosure.partial',
+        reason: '隐式元数据未开启，导出文件不会内嵌生成信息',
+        suggestion: '开启「隐式元数据」，便于追溯生成记录',
+        ruleId: 'ai.implicit.missing',
       }),
-    ]
+    )
   }
-  return []
+  const recorded = new Set(label.records.map((record) => record.chapterId))
+  const missing = aiChapters.filter((chapter) => !recorded.has(chapter.id))
+  if (missing.length) {
+    result.push(
+      finding({
+        dimension: 'aiPolicy',
+        level: 'info',
+        chapterId: missing[0].id,
+        quote: missing[0].content.trim().slice(0, 40) || missing[0].title,
+        occurrence: 1,
+        start: 0,
+        reason: `${missing.length} 节 AI 正文缺少生成记录（模型/提示词版本/时间）`,
+        suggestion: '重新生成这些章节，或在终审备注中说明来源',
+        ruleId: 'ai.record.missing',
+      }),
+    )
+  }
+  return result
 }
 
 /** A. 本地确定性规则：敏感词 / 格式 / AI 标识 */
 export function scanLocalRules(work: Work, chapters: Chapter[], rulepack: Rulepack): Finding[] {
   const sorted = [...chapters].sort((a, b) => a.index - b.index)
+  const minChapterWords = effectiveChapterMinWords(work.targetWords, rulepack)
   const result: Finding[] = [
-    ...formatFindings(work, sorted, rulepack),
+    ...formatFindings(work, sorted, rulepack, minChapterWords),
     ...aiPolicyFindings(work, sorted),
   ]
 

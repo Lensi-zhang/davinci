@@ -1,5 +1,5 @@
 import { navigate } from '../../lib/useHashRoute'
-import { useChapters, useReport } from '../../lib/studio/store'
+import { useChapters, useReport, useWork } from '../../lib/studio/store'
 import ReportPanel from './ReportPanel'
 
 type Props = { reportId: string }
@@ -7,6 +7,7 @@ type Props = { reportId: string }
 export default function ReportPage({ reportId }: Props) {
   const reportState = useReport(reportId)
   const chapters = useChapters(reportState.data?.workId)
+  const work = useWork(reportState.data?.workId)
 
   const report = reportState.data
   return (
@@ -31,7 +32,7 @@ export default function ReportPage({ reportId }: Props) {
       {!report && !reportState.loading ? (
         <div className="studio-empty">没有找到这份报告。</div>
       ) : report ? (
-        <ReportPanel report={report} chapters={chapters.data} />
+        <ReportPanel report={report} chapters={chapters.data} work={work.data} />
       ) : null}
     </div>
   )
