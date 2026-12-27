@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>达芬奇 · 番茄短篇生成与合规校对 · 落地设计</title>
+<style>
+  :root {
+    --bg: #f7f6f3;
+    --paper: #ffffff;
+    --ink: #1f2328;
+    --ink-2: #4b5563;
+    --ink-3: #6b7280;
+    --line: #e5e3de;
+    --line-strong: #d6d3cc;
+    --accent: #b4530f;
+    --accent-soft: #fdf3ea;
+    --ok: #1f7a4d;
+    --ok-soft: #eaf6ef;
+    --warn: #9a6208;
+    --warn-soft: #fdf6e3;
+    --block: #a12a2a;
+    --block-soft: #fbeeee;
+    --code-bg: #f4f3ef;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.75;
+    -webkit-font-smoothing: antialiased;
+  }
+  .layout { display: flex; align-items: flex-start; gap: 32px; max-width: 1240px; margin: 0 auto; padding: 40px 28px 96px; }
+  nav.toc {
+    position: sticky; top: 24px; width: 216px; flex: 0 0 216px;
+    font-size: 13px; line-height: 1.5; color: var(--ink-3);
+    border-left: 2px solid var(--line); padding-left: 14px;
+  }
+  nav.toc strong { display: block; color: var(--ink); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 10px; }
+  nav.toc a { display: block; color: var(--ink-2); text-decoration: none; padding: 3px 0; }
+  nav.toc a:hover { color: var(--accent); }
+  main { flex: 1 1 auto; min-width: 0; }
+  header.doc-head {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 14px;
+    padding: 28px 30px; margin-bottom: 26px;
+  }
+  header.doc-head .kicker { color: var(--accent); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 8px; }
+  header.doc-head h1 { font-size: 26px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.01em; }
+  header.doc-head p.sub { margin: 0; color: var(--ink-2); }
+  header.doc-head .meta { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line-strong); font-size: 12.5px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 18px; }
+  section {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 14px;
+    padding: 26px 30px 30px; margin-bottom: 22px;
+  }
+  section > h2 {
+    font-size: 19px; margin: 0 0 4px; letter-spacing: -0.01em;
+    display: flex; align-items: baseline; gap: 10px;
+  }
+  section > h2 .num { color: var(--accent); font-family: var(--mono); font-size: 13px; }
+  section > h2 + .lede { margin: 0 0 20px; color: var(--ink-3); font-size: 13.5px; }
+  h3 { font-size: 15.5px; margin: 26px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h4 { font-size: 14px; margin: 18px 0 6px; color: var(--ink); }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  code {
+    font-family: var(--mono); font-size: 12.5px; background: var(--code-bg);
+    padding: 1px 5px; border-radius: 4px; color: #7a3b0c; white-space: nowrap;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.65; margin: 12px 0;
+  }
+  pre code { background: none; padding: 0; color: #23303f; white-space: pre; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #faf9f6; font-weight: 600; font-size: 12.5px; color: var(--ink-2); }
+  tr:nth-child(even) td { background: #fcfcfa; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card {
+    border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: #fcfcfa;
+  }
+  .card h4 { margin-top: 0; }
+  .tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--ink-2); background: #fff; margin-right: 4px; }
+  .pill-ok, .pill-warn, .pill-block { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; font-weight: 600; }
+  .pill-ok { background: var(--ok-soft); color: var(--ok); }
+  .pill-warn { background: var(--warn-soft); color: var(--warn); }
+  .pill-block { background: var(--block-soft); color: var(--block); }
+  .callout {
+    border-left: 3px solid var(--accent); background: var(--accent-soft);
+    padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 14px 0; font-size: 13.5px;
+  }
+  .callout.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+  .callout.danger { border-left-color: var(--block); background: var(--block-soft); }
+  .callout strong { color: var(--ink); }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 16px 0; }
+  .flow .step {
+    flex: 1 1 130px; background: #fcfcfa; border: 1px solid var(--line); border-radius: 9px;
+    padding: 10px 12px; font-size: 12.5px; line-height: 1.55;
+  }
+  .flow .step b { display: block; font-size: 12px; color: var(--accent); margin-bottom: 3px; }
+  .kv { font-size: 13px; }
+  .kv dt { font-weight: 600; color: var(--ink-2); margin-top: 8px; }
+  .kv dd { margin: 2px 0 0; color: var(--ink-2); }
+  .small { font-size: 12.5px; color: var(--ink-3); }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  footer { text-align: center; color: var(--ink-3); font-size: 12px; padding: 10px 0 0; }
+  @media (max-width: 1000px) {
+    nav.toc { display: none; }
+    .layout { padding: 20px 14px 60px; }
+    .grid2 { grid-template-columns: 1fr; }
+    section { padding: 20px 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#summary">0 · 一页速览</a>
+    <a href="#baseline">1 · 现状基线</a>
+    <a href="#flow">2 · 产品流程与页面</a>
+    <a href="#modules">3 · 模块拆分</a>
+    <a href="#model">4 · 数据模型</a>
+    <a href="#api">5 · 关键接口</a>
+    <a href="#phases">6 · 分阶段路线</a>
+    <a href="#risks">7 · 风险与取舍</a>
+    <a href="#deps">8 · 与第一批的依赖</a>
+    <a href="#scope">9 · 明确不做</a>
+  </nav>
+
+  <main>
+    <header class="doc-head">
+      <p class="kicker">Davinci · Architecture Note</p>
+      <h1>番茄小说网短篇小说：生成 + 合规校对<br />落地设计与分阶段路线</h1>
+      <p class="sub">范围：选题 → 批量生成 → 合规校对 → 成稿导出。不含登录、上架、签约自动化，仅在上架处预留扩展位。本文只做设计与分析，不含代码改动。</p>
+      <div class="meta">
+        <span>基线版本：davinci 1.0.0（db123c2）</span>
+        <span>技术栈：Vite 5 + React 18 + TS 5 + Node 标准库</span>
+        <span>约束：零新增运行时依赖、纯本地、数据留在浏览器</span>
+      </div>
+    </header>
+
+    <!-- ============ 0 ============ -->
+    <section id="summary">
+      <h2><span class="num">00</span>一页速览</h2>
+      <p class="lede">先给结论，细节在后面章节展开。</p>
+
+      <div class="grid2">
+        <div class="card">
+          <h4>五个关键决策</h4>
+          <ol>
+            <li><b>存储换到 IndexedDB</b>：现有 <code>davinci.docs.v1</code> 单键全量 JSON 无法承载"多作品 × 长文本 × 任务记录"，且每次自动保存都会重写全部文档。作品/章节/选题/任务/报告进 IDB；设置、当前选中项继续留 localStorage。</li>
+            <li><b>队列跑在浏览器里，服务端保持无状态</b>：任务队列是模块级单例 + <code>useSyncExternalStore</code>，不引入 zustand/redux；不新增 <code>/api/jobs</code>。</li>
+            <li><b>长文必须分段生成</b>：默认 <code>maxTokens = 2048</code>，单次中文约 1200–1600 字，一篇 5000 字短篇天然是 4–6 个生成步骤，任务模型按"步骤"而非"整篇"设计。</li>
+            <li><b>合规 = 本地规则 + 本地相似度 + 模型审校 + 人工终审</b>；模型结论必须带原文引用且能校验，防止幻觉；不承诺"全网查重"。</li>
+            <li><b>不引入路由库</b>：用 30 行 <code>useHashRoute</code> 把「写作」与「工作室」分开，避免大改 <code>App.tsx</code>。</li>
+          </ol>
+        </div>
+        <div class="card">
+          <h4>三阶段骨架</h4>
+          <table>
+            <tr><th>阶段</th><th>一句话</th><th>规模</th></tr>
+            <tr><td>P0 地基</td><td>IDB 封装 + 仓储 + 类型 + 路由空壳，与第一批健壮性改动对齐契约</td><td>新增文件为主，不动现有渲染逻辑</td></tr>
+            <tr><td>P1 MVP</td><td>单篇闭环：粘贴榜单 → 选题卡 → 大纲 → 分段成稿 → 合规报告 → 导出番茄 txt</td><td>可用但一次一篇、串行</td></tr>
+            <tr><td>P2 完整版</td><td>批量批次、并发重试、成本看板、多作品库、报告留档、规则包外部化</td><td>可日常产出</td></tr>
+          </table>
+          <p class="small">P3 只有扩展位：<code>PublishProvider</code> 接口 + <code>Work.publish</code> 字段，按钮置灰，不实现。</p>
+        </div>
+      </div>
+
+      <div class="callout">
+        <strong>一句话架构：</strong>现有「文档 + AI 面板」是即时交互模型；短篇流水线是<b>长事务模型</b>（状态要跨刷新、跨重试存活）。因此新增的是<b>独立的领域层（domain）+ 任务层（job runner）</b>，复用现有的编辑器、AI 面板、提示词拼装、字数统计与 Markdown 渲染，而不是把批量逻辑塞进 <code>App.tsx</code>。
+      </div>
+    </section>
+
+    <!-- ============ 1 ============ -->
+    <section id="baseline">
+      <h2><span class="num">01</span>现状基线（读代码得出的事实）</h2>
+      <p class="lede">所有设计都基于以下真实结构，不臆测。</p>
+
+      <table>
+        <tr><th>层</th><th>现状</th><th>对本需求的影响</th></tr>
+        <tr>
+          <td>状态</td>
+          <td><code>src/App.tsx:32-47</code> 一个组件持有 14 个 <code>useState</code>：docs、activeId、settings、selection、editRequest、三个弹窗开关、materials、aiSeed、aiOpen、navOpen、saving、toast。</td>
+          <td>加"工作台"若继续堆在这里会失控。新能力必须有独立容器与独立状态源。</td>
+        </tr>
+        <tr>
+          <td>数据</td>
+          <td><code>src/lib/types.ts:1-9</code> 的 <code>Doc</code>：id / title / content（整篇字符串）/ createdAt / updatedAt / template? / pinned?。</td>
+          <td>没有"作品/章节/版本"概念，一篇 = 一个扁平字符串；短篇需要作品级元数据（题材、篇幅、简介、合规状态）。</td>
+        </tr>
+        <tr>
+          <td>存储</td>
+          <td><code>src/lib/storage.ts:4-6</code> 三个 key（docs / settings / active），<code>:21-37</code> 读写均 try-catch 且写失败只 <code>console.warn</code>；<code>App.tsx:75-82</code> 对 docs 做 500ms 防抖后<b>整体覆盖写</b>。</td>
+          <td>写放大 + 静默失败 + ~5MB 上限，是长文本与批量产物的硬约束。</td>
+        </tr>
+        <tr>
+          <td>备份</td>
+          <td><code>storage.ts:103-131</code> 的 <code>exportData</code>/<code>importData</code> 只处理 <code>docs</code>；<code>clearAll</code> 不清理 <code>davinci.materials.v1</code>。</td>
+          <td>新增实体后必须扩备份协议，否则用户"导出备份"会静默丢作品。</td>
+        </tr>
+        <tr>
+          <td>模型调用</td>
+          <td><code>src/lib/ai.ts</code>：只有 <code>streamChat</code> 与 <code>testConnection</code>；解析 SSE 含 <code>reasoning_content</code>；支持 <code>AbortSignal</code>；<b>不解析 usage、无重试、无并发控制、无成本概念</b>。</td>
+          <td>批量生成所需的"可重试 / 可计量 / 可取消"都要在此层补齐。</td>
+        </tr>
+        <tr>
+          <td>截断</td>
+          <td><code>AIPanel.tsx:72-76</code>：续写取 <code>tail(text, 4000)</code>，其它动作 <code>clip(text, 8000)</code>。</td>
+          <td>现有单次交互对 1 万字以上作品必然丢上下文，短篇生成不能复用这条路径。</td>
+        </tr>
+        <tr>
+          <td>服务端</td>
+          <td><code>server.mjs</code>：仅 <code>POST /api/chat</code>（透传 SSE 字节流）、<code>GET /api/health</code>、静态托管 + SPA 回退；请求体上限 8MB；连接断开时 abort 上游。</td>
+          <td>职责边界要守住：代理 + 静态，不做业务与持久化。</td>
+        </tr>
+        <tr>
+          <td>已有素材能力</td>
+          <td><code>src/lib/materials.ts</code> 29 张内置题材卡 + <code>buildHotTopicMessages</code>（<code>:423</code>）+ <code>parseMaterials</code>（<code>:440</code>）；<code>MaterialLibrary.tsx</code> 已有 "AI 刷新热点" 与 JSON 解析容错。</td>
+          <td>"选题"不是从零做：可复用的有——题材卡字段、JSON 解析思路、模型产物落库形态。但注意：它产出的是<b>模型记忆里的"热度"</b>，不是真实榜单。</td>
+        </tr>
+        <tr>
+          <td>工程化</td>
+          <td>零测试、零 lint、无锁文件；<code>npm run build</code> 仅 <code>tsc --noEmit && vite build</code>。</td>
+          <td>验收只能先靠手工清单；纯函数（相似度、格式、解析、成本）建议在 P1 引入 vitest 作为唯一 devDependency。</td>
+        </tr>
+      </table>
+
+      <div class="callout warn">
+        <strong>基线里两个必须先修的前提（不是本方案重复设计，而是要跟第一批对齐）：</strong>① localStorage 写失败静默；② 备份协议只认 docs。这两点直接决定"作品会不会丢"。
+      </div>
+    </section>
+
+    <!-- ============ 2 ============ -->
+    <section id="flow">
+      <h2><span class="num">02</span>产品流程与页面结构</h2>
+      <p class="lede">用户从头到尾的 6+1 步；页面按"写作 / 工作室"两个顶层视图组织。</p>
+
+      <h3>2.1 端到端流程</h3>
+      <div class="flow">
+        <div class="step"><b>① 配置</b>设置里填 Base URL / Key / 模型，"测试连接"通过（已有能力）</div>
+        <div class="step"><b>② 录热点</b>粘贴榜单文本/CSV → 解析预览 → 存为"热点来源（含时间与出处备注）"</div>
+        <div class="step"><b>③ 出选题</b>选热点 + 品类 + 篇幅 + 风格 + 数量 → 生成选题卡（标题候选/钩子/冲突/爽点/人物）</div>
+        <div class="step"><b>④ 定大纲</b>采纳一张卡 → 生成 5–8 节大纲（每节目标字数与转折点）</div>
+        <div class="step"><b>⑤ 生成</b>建作品 → 逐节生成（可中止/续跑/单节重试）→ 人工润色（复用 AI 面板）</div>
+        <div class="step"><b>⑥ 校对</b>规则扫描 + 相似度 + 模型审校 → 分级报告 → 逐条采纳/忽略 → 人工终审签署</div>
+        <div class="step"><b>⑦ 导出</b>番茄格式预览（标题/简介/标签/分节/字数）→ 复制或下载 txt</div>
+        <div class="step"><b>＋</b>上架：置灰按钮 + 扩展位，不实现</div>
+      </div>
+
+      <p>批量模式把 ⑤–⑥ 折叠进"批次"：一次给 N 个选题 × 篇幅 × 数量，队列自动跑完，人在批次页做抽检与终审。</p>
+
+      <h3>2.2 导航与页面树</h3>
+      <pre><code>#/write                     现有写作页（文档库 + 编辑器 + AI 面板，保持不变）
+#/studio                    工作室首页：作品网格 + 今日产出 + 成本概览
+#/studio/topics             选题池：热点来源 | 选题卡 | 大纲
+#/studio/work/:workId       作品工作台：章节目录 + 编辑区 + 生成/校对抽屉
+#/studio/batch              批次页：新建批次 + 任务队列表 + 产物
+#/studio/report/:reportId   校对报告详情（也可从作品抽屉内以面板形式打开）
+#/studio/settings           规则包 / 价格表 / 导出偏好</code></pre>
+
+      <h4>顶层结构</h4>
+      <pre><code>App
+├─ topbar：品牌 + [写作 | 工作室] 切换 + 主题/设置（现有 topbar 扩展两个 tab）
+├─ view = write  → Sidebar + Editor + AIPanel（现状不动）
+└─ view = studio → StudioShell
+   ├─ StudioSidebar：选题池 / 作品 / 批次 三个分组 + 新建
+   └─ 主体路由（hash）
+      ├─ TopicBoard       热点录入、选题卡生成、大纲预览
+      ├─ WorkSpace        章节目录 / 编辑 / 生成抽屉 / 合规状态条
+      ├─ BatchBoard       批次表单、任务表（状态·进度·重试·耗时·tokens·估算费用）
+      ├─ ReportPanel      三维度结论、问题清单（可定位高亮）、终审
+      └─ ExportDialog     番茄格式预览 + 校验提示 + 复制/下载</code></pre>
+
+      <h3>2.3 每个界面的关键交互</h3>
+      <table>
+        <tr><th>界面</th><th>主操作</th><th>状态与反馈</th><th>复用</th></tr>
+        <tr>
+          <td>选题池 · 热点录入</td>
+          <td>粘贴榜单 → 解析为候选热点（标题/热度备注/序号）→ 勾选入库</td>
+          <td>解析失败给出"第几行不合法"；来源必填备注，记录 <code>capturedAt</code></td>
+          <td>JSON 解析容错思路同 <code>parseMaterials</code></td>
+        </tr>
+        <tr>
+          <td>选题池 · 选题卡</td>
+          <td>一次生成 3–5 张，可编辑字段，采纳其一</td>
+          <td>生成中显示流式字数；失败保留已生成片段可重试</td>
+          <td>题材卡字段与 <code>Material</code> 同构，可互转</td>
+        </tr>
+        <tr>
+          <td>选题池 · 大纲</td>
+          <td>采纳后自动生成 5–8 节；可拖动排序、改目标字数</td>
+          <td>目标字数合计与篇幅档位差值超过 ±20% 时提示</td>
+          <td><code>outline</code> 提示词思路同 <code>prompts.ts</code></td>
+        </tr>
+        <tr>
+          <td>作品工作台</td>
+          <td>逐节"生成/重生成"、全文润色、跳转校对</td>
+          <td>每节独立状态：空 / 生成中 / 已完成 / 已手改 / 失败；顶部进度条按目标字数</td>
+          <td><code>Editor</code> 以适配器把 Chapter 映射成 Doc 复用；<code>AIPanel</code> 复用润色改写</td>
+        </tr>
+        <tr>
+          <td>批次页</td>
+          <td>选题多选 × 篇幅 × 风格 × 数量 → 入队；暂停/继续/取消；单条重试</td>
+          <td>总进度、成功/失败/跳过、耗时、tokens、估算金额；错误按类型给建议</td>
+          <td>用量与费用来自 <code>ai.ts</code> 新增的 usage 回调</td>
+        </tr>
+        <tr>
+          <td>校对报告</td>
+          <td>按维度筛选；点条目定位到原文片段；采纳建议生成改写对比；终审通过/驳回</td>
+          <td>总评 <span class="pill-block">block</span> / <span class="pill-warn">warn</span> / <span class="pill-ok">pass</span>；未终审不允许导出"待发布"标记</td>
+          <td><code>renderMarkdown</code> 已有转义，可用于预览</td>
+        </tr>
+        <tr>
+          <td>导出</td>
+          <td>预览最终文本 → 复制 / 下载 .txt（可选 .md）</td>
+          <td>导出前跑一遍格式检查：空节、标题过长、简介缺失、字数偏差、AI 标识未声明</td>
+          <td><code>countChars</code> 统一字数口径</td>
+        </tr>
+      </table>
+
+      <div class="callout">
+        <strong>为什么用 hash 路由而不是加 react-router：</strong>现有应用没有路由，加库会把 <code>App.tsx</code> 的挂载结构整体改写，与第一批健壮性改动产生大面积冲突。hash 路由只增加一个 ~30 行的 hook 与两个分支渲染，回退成本接近零，也支持刷新与浏览器后退。
+      </div>
+    </section>
+
+    <!-- ============ 3 ============ -->
+    <section id="modules">
+      <h2><span class="num">03</span>模块拆分</h2>
+      <p class="lede">新增代码集中在 <code>src/lib/studio/</code> 与 <code>src/components/studio/</code>，对现有文件只做"接线级"修改。</p>
+
+      <h3>3.1 目录与职责</h3>
+      <pre><code>src/lib/studio/                 ← 领域层（无 React、无 DOM 依赖，可单测）
+├─ models.ts                    类型 + schema 版本 + 校验/默认值
+├─ db.ts                        IndexedDB 薄封装：open/migrate/get/put/del/query，统一错误出口
+├─ repo.ts                      仓储：作品、章节、选题、批次、任务、报告、元数据
+├─ jobs/
+│  ├─ types.ts                  JobSpec / Job / JobSnapshot / JobResult
+│  ├─ queue.ts                  入队、并发、退避、取消、订阅（单例）
+│  └─ runner.ts                 按 kind 执行（topic / outline / segment / compliance / rewrite）
+├─ prompts/
+│  ├─ topic.ts                  选题卡提示词（输出强约束 JSON）
+│  ├─ outline.ts                大纲提示词
+│  ├─ segment.ts                分段正文（含"故事状态"续写约束）
+│  ├─ compliance.ts             三维度审校（输出 findings JSON）
+│  └─ rewrite.ts                按 finding 定向改写
+├─ compliance/
+│  ├─ rulepack.ts               规则包加载/校验/版本
+│  ├─ rules.ts                  本地确定性规则（敏感词、格式、AI 标识）
+│  ├─ similarity.ts             3-gram Jaccard + 最长公共子串（段落级定位）
+│  └─ scoring.ts                合并分级、去重、幻觉过滤
+├─ format/tomato.ts             番茄格式拼装 + 导出前校验
+├─ cost.ts                      用量 → tokens → 估算金额
+├─ ranking.ts                   榜单文本解析（手动录入）
+└─ styles.ts                    风格预设（文案 + 温度 + 提示词片段）
+
+src/components/studio/
+├─ StudioShell.tsx / StudioSidebar.tsx
+├─ TopicBoard.tsx / TopicCard.tsx / OutlineEditor.tsx
+├─ WorkSpace.tsx / ChapterList.tsx / GenerateDrawer.tsx
+├─ BatchBoard.tsx / JobTable.tsx / CostMeter.tsx
+├─ ReportPanel.tsx / FindingItem.tsx
+└─ ExportDialog.tsx
+
+src/lib/useHashRoute.ts          ← 新 hook（或放 src/hooks/）
+src/lib/studio/store.ts          ← useSyncExternalStore 适配：useJobs() / useWork() / useTopics()</code></pre>
+
+      <h3>3.2 依赖方向（硬约束）</h3>
+      <pre><code>components/studio  →  studio/store (hooks)  →  repo / jobs/queue  →  db / ai / text / storage
+                                  ↘  prompts / compliance / format / cost（纯函数）</code></pre>
+      <ul>
+        <li>业务组件<b>不直接</b>调用 <code>localStorage</code>、<code>fetch</code>、<code>streamChat</code>；只经由 store / queue。</li>
+        <li>领域层<b>不 import 任何组件或 React</b>。注意现有 <code>src/lib/prompts.ts:2</code> 反向依赖了 <code>../components/Icons</code> 的 <code>IconName</code> 类型——新提示词模块不要复制这个耦合，图标映射留在组件层。</li>
+        <li>纯函数（similarity / format / ranking / cost / parse）不依赖浏览器 API，便于 P1 起加单测。</li>
+      </ul>
+
+      <h3>3.3 状态管理分工</h3>
+      <table>
+        <tr><th>状态</th><th>归属</th><th>做法</th></tr>
+        <tr><td>当前视图 / 路由</td><td><code>useHashRoute</code></td><td>读 <code>location.hash</code>，监听 <code>hashchange</code></td></tr>
+        <tr><td>设置、主题、当前文档</td><td>现有 <code>App.tsx</code></td><td>不动；工作室从 props/context 读取 settings</td></tr>
+        <tr><td>作品 / 章节 / 选题 / 报告</td><td>IDB 为真源 + 内存缓存</td><td><code>useWork(id)</code>：读一次，写入后本地更新并广播</td></tr>
+        <tr><td>任务队列</td><td>模块级单例 <code>jobs/queue</code></td><td>组件卸载不中断；<code>useJobs()</code> 用 <code>useSyncExternalStore</code> 订阅快照</td></tr>
+        <tr><td>编辑中的正文</td><td>组件本地 state</td><td>停止输入 600ms 落库（chapter 级，不是全库）</td></tr>
+        <tr><td>toast / 确认框</td><td>提升为 <code>ToastProvider</code></td><td>现状是 <code>App</code> 内 state 靠 props 下传，工作室在另一棵树里，需要上下文</td></tr>
+      </table>
+
+      <div class="callout">
+        <strong>为什么队列不放 React：</strong>批量任务要跨路由、跨组件卸载继续跑，且刷新后要能从 checkpoint 续跑。放在组件里会被 StrictMode 双挂载、卸载销毁打断。<code>useSyncExternalStore</code> 是 React 18 自带的桥，零新依赖。
+      </div>
+
+      <h3>3.4 服务端职责（守住边界）</h3>
+      <table>
+        <tr><th>做</th><th>不做</th></tr>
+        <tr>
+          <td>
+            <ul>
+              <li>静态托管 <code>dist/</code>、SPA 回退（现状）</li>
+              <li><code>POST /api/chat</code> 透传 SSE（现状）</li>
+              <li><b>新增</b>：可选 <code>includeUsage</code> → 上游加 <code>stream_options.include_usage</code>，让最后一帧带 <code>usage</code>；上游 400 时自动去掉该字段重试一次</li>
+              <li><b>新增</b>：请求级超时（默认 120s，可用 <code>CHAT_TIMEOUT_MS</code> 覆盖），超时返回 504 JSON</li>
+            </ul>
+          </td>
+          <td>
+            <ul>
+              <li>不存作品、不存任务、不建数据库</li>
+              <li>不做服务端队列与定时任务（否则破坏"纯本地、关掉服务就停"的语义）</li>
+              <li>不接触合规规则包（规则包随前端发布，用户可编辑）</li>
+              <li>不记录正文到磁盘/日志</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+    </section>
+
+    <!-- ============ 4 ============ -->
+    <section id="model">
+      <h2><span class="num">04</span>数据模型与存储布局</h2>
+      <p class="lede">以 <code>Doc</code> 为参照的最小扩展：作品持有元数据，章节持有正文，任务持有可恢复的步骤状态，报告持有可定位的问题与人工结论。</p>
+
+      <h3>4.1 核心类型</h3>
+      <pre><code>// src/lib/studio/models.ts
+export const SCHEMA_VERSION = 1
+
+export type WorkStatus = 'idea' | 'drafting' | 'review' | 'ready'
+// 'published' 只在 P3 扩展位出现
+
+export type Work = {
+  id: string                    // uid('work')
+  title: string
+  penName?: string              // 笔名，导出时可选
+  category: string              // 都市/悬疑/古言…（沿用 CATEGORIES）
+  tags: string[]                // 平台标签，导出用
+  synopsis: string              // 简介（番茄导出的"简介"字段）
+  targetWords: number           // 目标总字数
+  actualWords: number           // 冗余缓存：sum(chapter.words)，写入时重算
+  status: WorkStatus
+  topicId?: string
+  outline: OutlineBeat[]        // 大纲内联，体量小，免去单独表
+  styleId?: string
+  aiDisclosure: 'declared' | 'undeclared' | 'partial'   // AI 生成标识状态
+  publish?: null                // P3 扩展位：{ channel, externalId, publishedAt }
+  createdAt: number
+  updatedAt: number
+}
+
+export type OutlineBeat = {
+  index: number
+  title: string
+  summary: string               // 这一节写什么、转折点
+  targetWords: number
+}
+
+export type Chapter = {
+  id: string                    // uid('ch')
+  workId: string
+  index: number                 // 1..n，单章短篇直接 1
+  title: string                 // 可空：番茄短篇常只有"一、二、"
+  content: string               // 纯文本 + 轻量 Markdown（与现有编辑器一致）
+  words: number                 // countChars 缓存
+  status: 'empty' | 'generating' | 'draft' | 'edited' | 'failed'
+  source: 'manual' | 'job'
+  jobId?: string
+  aiAssisted: boolean
+  aiMeta?: { model: string; promptVersion: string; generatedAt: number }
+  updatedAt: number
+}
+
+export type Topic = {
+  id: string                    // uid('topic')
+  title: string                 // 选题名（≤20 字）
+  titleCandidates: string[]     // 书名候选（导出时选一）
+  category: string
+  tags: string[]
+  hook: string                  // 开篇钩子
+  conflict: string              // 核心冲突
+  cast: string                  // 人物组合
+  payoff: string                // 爽点/情绪落点
+  heatSourceId?: string         // 关联的热点来源
+  origin: 'manual' | 'ai' | 'material'
+  status: 'idea' | 'selected' | 'used'
+  createdAt: number
+}
+
+export type HotSource = {
+  id: string
+  kind: 'manual-ranking'        // 预留：'import-csv' | 'partner-api'
+  name: string                  // 例如"番茄短篇热榜-1227 手动录入"
+  capturedAt: number
+  note: string                  // 来源与免责备注
+  entries: { title: string; heat?: string; extra?: string }[]
+}
+
+export type Batch = {
+  id: string
+  name: string
+  topicIds: string[]
+  countPerTopic: number
+  styleId: string
+  lengthTarget: number
+  concurrency: 1 | 2
+  status: 'queued' | 'running' | 'paused' | 'done' | 'canceled'
+  costLimitYuan?: number        // 超过则暂停并提示
+  createdAt: number
+}
+
+export type JobKind = 'topic' | 'outline' | 'segment' | 'compliance' | 'rewrite'
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled' | 'interrupted'
+
+export type GenerationJob = {
+  id: string
+  kind: JobKind
+  batchId?: string
+  workId?: string
+  chapterId?: string
+  spec: {                       // 可重放的最小输入
+    topicId?: string
+    beatIndex?: number
+    targetWords?: number
+    styleId?: string
+    segmentIndex?: number
+    totalSegments?: number
+    instruction?: string
+  }
+  status: JobStatus
+  attempts: number
+  maxAttempts: number           // 默认 2（首次 + 1 重试）
+  error?: { code: ErrorCode; message: string; retriable: boolean }
+  usage?: Usage
+  progress?: { charsDone: number; charsTarget: number; stage: string }
+  createdAt: number
+  startedAt?: number
+  finishedAt?: number
+}
+
+export type ErrorCode =
+  | 'auth' | 'rate_limit' | 'upstream_5xx' | 'timeout'
+  | 'aborted' | 'content_filtered' | 'parse_failed' | 'network' | 'unknown'
+
+export type Usage = {
+  promptTokens?: number
+  completionTokens?: number
+  totalTokens?: number
+  estimated: boolean            // true = 由字数推算
+}
+
+export type ComplianceReport = {
+  id: string
+  workId: string
+  jobId?: string
+  rulepackVersion: string
+  promptVersion: string
+  model: string
+  overall: 'pass' | 'warn' | 'block'
+  scores: { plagiarism: number; sensitive: number; aiPolicy: number }  // 0-100，越高越安全
+  findings: Finding[]
+  stats: { chars: number; segments: number; droppedQuotes: number }   // droppedQuotes = 幻觉过滤数
+  reviewer?: { decision: 'accepted' | 'waived' | 'need_edit'; note: string; at: number }
+  createdAt: number
+}
+
+export type Finding = {
+  id: string
+  dimension: 'plagiarism' | 'sensitive' | 'aiPolicy' | 'format'
+  level: 'info' | 'warn' | 'block'
+  chapterId?: string
+  quote: string                 // 原文片段（用于定位与校验）
+  occurrence: number            // 第几次出现，避免重复片段串位
+  start?: number                // 解析时缓存；内容变动后以 quote+occurrence 重定位
+  reason: string
+  suggestion: string
+  source: 'rule' | 'similarity' | 'model'
+  ruleId?: string
+}</code></pre>
+
+      <h3>4.2 存储布局</h3>
+      <table>
+        <tr><th>存储</th><th>键 / 库</th><th>内容</th><th>理由</th></tr>
+        <tr><td>IndexedDB</td><td><code>davinci-studio</code> v1</td><td>以下 7 个 object store</td><td>容量按磁盘配额、按记录读写、有事务，避免全量重写</td></tr>
+        <tr><td>→ store <code>works</code></td><td>keyPath <code>id</code>；索引 <code>updatedAt</code>、<code>status</code></td><td>作品元数据（含概要大纲）</td><td>列表页只读小对象</td></tr>
+        <tr><td>→ store <code>chapters</code></td><td>keyPath <code>id</code>；索引 <code>workId</code>、<code>[workId, index]</code></td><td>章节正文（大字段隔离）</td><td>改一节只写一条</td></tr>
+        <tr><td>→ store <code>topics</code></td><td>keyPath <code>id</code>；索引 <code>status</code>、<code>createdAt</code></td><td>选题卡</td><td>可跨作品复用</td></tr>
+        <tr><td>→ store <code>hotSources</code></td><td>keyPath <code>id</code></td><td>手动录入的热点来源</td><td>可追溯"选题从哪来"</td></tr>
+        <tr><td>→ store <code>jobs</code></td><td>keyPath <code>id</code>；索引 <code>batchId</code>、<code>status</code>、<code>createdAt</code></td><td>任务与结果摘要</td><td>刷新后续跑</td></tr>
+        <tr><td>→ store <code>batches</code></td><td>keyPath <code>id</code></td><td>批次</td><td>成本与进度聚合</td></tr>
+        <tr><td>→ store <code>reports</code></td><td>keyPath <code>id</code>；索引 <code>workId</code>、<code>createdAt</code></td><td>校对报告（多次留档）</td><td>可对比改稿前后</td></tr>
+        <tr><td>localStorage</td><td><code>davinci.settings.v1</code>（现状）</td><td>模型配置、主题、代理开关</td><td>同步读取，启动即用</td></tr>
+        <tr><td>localStorage</td><td><code>davinci.studio.pref.v1</code></td><td>导出偏好、价格表、上次视图</td><td>体积极小</td></tr>
+        <tr><td>localStorage</td><td><code>davinci.docs.v1</code>（现状）</td><td>旧文档，保持不动</td><td>不做破坏性迁移</td></tr>
+      </table>
+
+      <h4>容量口径</h4>
+      <ul>
+        <li>一篇 5000 字短篇（含简介）≈ 12–16KB JSON；50 篇 ≈ 0.8MB，IDB 毫无压力。</li>
+        <li>同样 50 篇放 localStorage：Chrome 单源配额约 5MB（按 UTF-16 计，约 250 万字上限），配合"每次防抖全量重写"，序列化耗时与失败风险都会在 20–30 篇后显现。</li>
+        <li>报告是最大变量：单个报告含 30 条 findings ≈ 20KB。策略：每作品只保留最近 5 份，其余可导出后删除（设置项）。</li>
+      </ul>
+
+      <h3>4.3 兼容与迁移</h3>
+      <ul>
+        <li><b>不迁移旧文档</b>：<code>Doc</code> 继续在原 key 里工作。提供"升级为作品"的显式按钮（把 title/content 包成 Work + 1 个 Chapter），用户可选。</li>
+        <li><b>db.ts 自带 migration</b>：<code>onupgradeneeded</code> 里按 <code>oldVersion</code> 逐级建表；<code>SCHEMA_VERSION</code> 与 <code>meta</code> store 里的记录同时校验，防止"代码回退 + 库升级"错配。</li>
+        <li><b>备份协议 v2</b>：<code>{ app:'davinci', version:2, docs, studio:{ works, chapters, topics, hotSources, batches, jobs, reports, pref } }</code>；导入时 <code>version:1</code> 仍兼容（只有 docs）。这一步必须与第一批的备份改动合流，避免两个实现。</li>
+      </ul>
+
+      <div class="callout warn">
+        <strong>JOBS 的 checkpoint 语义：</strong>任务不存"已生成的全部中间文本"，只存 <code>chapter.content</code> 的已落库部分 + <code>progress.charsDone</code>。刷新后 <code>running</code> 一律改判 <code>interrupted</code>，由用户或队列在"续跑"时从下一段开始，避免重复计费与重复拼接。
+      </div>
+    </section>
+
+    <!-- ============ 5 ============ -->
+    <section id="api">
+      <h2><span class="num">05</span>关键接口设计</h2>
+      <p class="lede">接口以"能被单测、能被队列重放"为准；所有跨层调用都经过这几个出口。</p>
+
+      <h3>5.1 仓储（repo.ts）</h3>
+      <pre><code>export type WorkQuery = { keyword?: string; status?: WorkStatus; limit?: number }
+
+export const repo = {
+  // 作品
+  listWorks(q?: WorkQuery): Promise&lt;Work[]&gt;
+  getWork(id: string): Promise&lt;Work | null&gt;
+  putWork(w: Work): Promise&lt;void&gt;
+  deleteWork(id: string): Promise&lt;void&gt;            // 级联删 chapters / reports
+
+  // 章节
+  listChapters(workId: string): Promise&lt;Chapter[]&gt;   // 按 index 升序
+  putChapter(c: Chapter): Promise&lt;void&gt;
+  putChapters(list: Chapter[]): Promise&lt;void&gt;       // 事务
+
+  // 选题与热点
+  listTopics(filter?: { status?: Topic['status'] }): Promise&lt;Topic[]&gt;
+  putTopic(t: Topic): Promise&lt;void&gt;
+  putHotSource(s: HotSource): Promise&lt;void&gt;
+
+  // 任务与批次
+  putJob(j: GenerationJob): Promise&lt;void&gt;
+  listJobs(filter: { batchId?: string; status?: JobStatus; limit?: number }): Promise&lt;GenerationJob[]&gt;
+  putBatch(b: Batch): Promise&lt;void&gt;
+
+  // 报告
+  addReport(r: ComplianceReport): Promise&lt;void&gt;
+  latestReport(workId: string): Promise&lt;ComplianceReport | null&gt;
+  pruneReports(workId: string, keep: number): Promise&lt;void&gt;
+}</code></pre>
+      <p class="small">错误约定：所有方法失败抛 <code>StorageError</code>（含 <code>code: 'quota' | 'blocked' | 'version' | 'unknown'</code>），由上层统一转成可见提示；<b>不允许</b>像现在 <code>storage.ts:31-37</code> 那样只打 warn。</p>
+
+      <h3>5.2 任务队列（jobs/queue.ts）</h3>
+      <pre><code>export type JobSpec = {
+  kind: JobKind
+  batchId?: string
+  workId?: string
+  chapterId?: string
+  spec: GenerationJob['spec']
+  maxAttempts?: number
+}
+
+export const jobs = {
+  enqueue(spec: JobSpec): Promise&lt;string&gt;
+  enqueueBatch(input: { topicIds: string[]; countPerTopic: number; styleId: string;
+                        lengthTarget: number; concurrency: 1 | 2; costLimitYuan?: number }): Promise&lt;string&gt;
+  cancel(jobId: string): void
+  cancelBatch(batchId: string): void
+  retry(jobId: string): Promise&lt;void&gt;       // 重置 attempts，保留 spec
+  resumeInterrupted(): Promise&lt;number&gt;      // 启动时把 interrupted 重新排队
+  snapshot(): JobSnapshot
+  subscribe(cb: (s: JobSnapshot) =&gt; void): () =&gt; void
+}
+
+// 执行约定
+// 1) 并发默认 1，上限 2（本地单 Key，过高直接撞限流）
+// 2) 重试：rate_limit / upstream_5xx / timeout / network 指数退避 1s→3s→9s；auth 不重试
+// 3) abort：每个 job 一个 AbortController，cancel 立刻生效，已落库内容保留
+// 4) 幂等：spec 相同且已有 succeeded 结果时直接复用，不重复计费（"重生成"需显式 force）
+// 5) 单实例：navigator.locks.request('davinci-jobs', { ifAvailable: true }) 选举执行标签页</code></pre>
+
+      <h3>5.3 生成流水线（runner.ts）</h3>
+      <pre><code>步骤                输入                          输出                        温度
+topic              hotSource + category + style   Topic[]（JSON，3–5 张）     0.9
+outline            Topic + lengthTarget           OutlineBeat[]（5–8 节）     0.7
+segment            work + beatIndex + 前文 tail   Chapter.content 增量        0.85
+                    + StoryState（人物/时间线/悬念）
+compliance         work 全文（按 1500–2000 字切）  Report.findings            0.2
+rewrite            finding + 局部原文              改写片段（diff 供采纳）     0.5
+
+StoryState = { characters: string[]; timeline: string; openThreads: string[] }
+// 每段生成后用一次轻量抽取更新（可省：由大纲 + 前文 tail 近似），写入 Work 之外的 chapter.aiMeta 或独立 meta store</code></pre>
+
+      <div class="callout">
+        <strong>5000 字怎么来的：</strong><code>defaultSettings.maxTokens = 2048</code>（<code>storage.ts:14</code>），中文约 1200–1600 字/次，还必须给系统提示词与大纲留额度。所以一段目标定 900–1200 字，一段一个 job，失败只重跑该段。这同时解决了 <code>clip(8000)</code> 截断导致的后半篇失忆。
+      </div>
+
+      <h3>5.4 合规校对（compliance/*）</h3>
+      <pre><code>runCompliance(work, chapters, rulepack): Promise&lt;ComplianceReport&gt;
+
+A. 本地规则（同步，&lt;50ms）
+   - blockedTerms / warnTerms 命中（分级词库，带 ruleId）
+   - 格式：空节、章节过短（&lt;300 字）、标题/简介超长、重复段落
+   - AI 标识：aiAssisted 覆盖但 aiDisclosure = 'undeclared' → warn
+
+B. 本地相似度（纯函数，段落级）
+   - 与"自有作品库"对比：3-gram Jaccard
+   - 与"用户导入参考库"对比：Jaccard + 最长公共子串（&gt;60 字命中即 warn，&gt;120 字 block）
+   - 阈值 DEFAULT: warn 0.25 / block 0.45（可在规则包调）
+
+C. 模型审校（按 1500–2000 字分段，输出 JSON）
+   { dimension, level, quote, reason, suggestion }[]
+   防幻觉：quote 必须能在对应分段中按 occurrence 找到，找不到则丢弃并计入 stats.droppedQuotes
+   同一 quote 多段重复命中 → 去重保留最高等级
+
+D. 合并分级
+   overall = block 若存在 block → warn 若存在 warn → 否则 pass
+   scores：各维度 100 - 加权扣分（规则 30% / 相似度 40% / 模型 30%，权重写在规则包）
+
+E. 人工终审
+   报告落库后必须在报告页签署 reviewer 才把 Work.status → 'ready'
+   waived 必须写 note（留痕，供事后举证）</code></pre>
+
+      <p><b>规则包 <code>rulepack.json</code></b>：<code>{ version, updatedAt, blockedTerms[], warnTerms[], platformRules[], thresholds, weights }</code>。随前端发布一份基线，设置页支持导入/导出与查看版本；报告记录 <code>rulepackVersion</code>，便于"同一稿在旧规则下通过、新规则下告警"的解释。</p>
+
+      <h3>5.5 导出（format/tomato.ts）</h3>
+      <pre><code>buildTomatoText(work, chapters, options): { text: string; warnings: string[] }
+
+输出骨架（字段与顺序可按规则包调整，不硬编码平台规则）：
+  书名
+  【简介】……
+  【标签】都市 逆袭 爽文
+  一、小节标题（可空）
+  正文……
+  （全文 5,120 字）
+  【AI 生成说明】本文由 AI 辅助生成并经人工审校。（可关闭）
+
+校验（不阻塞，只提示）：
+  - synopsis 为空 / 超过阈值
+  - 任一章节 words = 0
+  - 总字数偏离 targetWords ±20%
+  - aiDisclosure != 'declared'
+  - 最新报告 overall = 'block' 或未终审 → 导出按钮需二次确认</code></pre>
+
+      <h3>5.6 调用层扩展（ai.ts）</h3>
+      <pre><code>// 保持现有签名可用，增量暴露三个能力
+export type StreamOptions = {
+  settings: Settings
+  messages: ChatMessage[]
+  signal?: AbortSignal
+  includeUsage?: boolean                        // 新增
+  onDelta: (chunk: string) =&gt; void
+  onReasoning?: (chunk: string) =&gt; void
+  onUsage?: (u: Usage) =&gt; void                  // 新增：解析最后一帧 usage
+}
+
+export function classifyError(err: unknown): { code: ErrorCode; retriable: boolean }
+// 401/403 → auth(不重试)；429 → rate_limit(重试)；5xx → upstream_5xx(重试)；
+// AbortError → aborted(不重试)；JSON 解析上游错误体含 content_filter → content_filtered(不重试)</code></pre>
+      <p class="small">若上游不返回 usage，则 <code>cost.ts</code> 用 <code>countChars(promptText) × 1.5</code> 与 <code>countChars(output) × 1.5</code> 估算，并在 UI 标注"估算"。价格表：<code>{ modelKey: { inPerMillion, outPerMillion, currency:'CNY' } }</code>，未知模型只显示 tokens。</p>
+
+      <h3>5.7 服务端增量（server.mjs）</h3>
+      <pre><code>POST /api/chat
+  请求新增可选字段：includeUsage?: boolean
+  行为：upstreamBody.stream_options = { include_usage: true }
+        若上游 400 且响应体含 "stream_options" → 删除该字段并重试一次（只重试一次）
+  新增：请求超时（默认 120s，环境变量 CHAT_TIMEOUT_MS）→ 504 { error: '模型响应超时' }
+  保持：请求体 8MB 上限、连接断开 abort 上游、SSE 字节透传
+
+不做：/api/jobs、/api/works、任何磁盘写入</code></pre>
+    </section>
+
+    <!-- ============ 6 ============ -->
+    <section id="phases">
+      <h2><span class="num">06</span>分阶段路线</h2>
+      <p class="lede">原则：先地基、再单篇闭环、最后批量；每一阶段结束应用都可用、可回退。</p>
+
+      <h3>P0 · 地基（不暴露新功能）</h3>
+      <table>
+        <tr><th>可交付物</th><th>验收标准</th></tr>
+        <tr>
+          <td>
+            <ul>
+              <li><code>studio/models.ts</code>（类型 + 默认值 + <code>SCHEMA_VERSION</code>）</li>
+              <li><code>studio/db.ts</code>（建库/迁移/统一 StorageError）</li>
+              <li><code>studio/repo.ts</code>（7 个 store 的增删查）</li>
+              <li><code>useHashRoute</code> + <code>StudioShell</code> 空壳（只有导航与空白页）</li>
+              <li><code>ToastProvider</code>（把现有 toast 通道泛化）</li>
+              <li>纯函数骨架：<code>similarity.ts</code> / <code>format/tomato.ts</code> / <code>cost.ts</code> / <code>ranking.ts</code></li>
+            </ul>
+          </td>
+          <td>
+            <ul>
+              <li><code>npm run build</code>（含 <code>tsc --noEmit</code>）通过，写作页行为零变化</li>
+              <li>打开 <code>#/studio</code> 显示空壳，刷新/后退正常，写作页状态不丢</li>
+              <li>IDB 首次建库成功；隐私模式或被禁用时给出可读提示且不崩溃</li>
+              <li>写入 1 万次 <code>putChapter</code> 无内存泄漏（DevTools Memory 观察）</li>
+              <li>备份协议 v2 草案通过：v1 备份仍可导入</li>
+              <li>纯函数单测（如引入 vitest）：相似度、格式拼装、榜单解析、成本估算各 ≥3 用例</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+
+      <h3>P1 · MVP：单篇闭环</h3>
+      <table>
+        <tr><th>可交付物</th><th>验收标准</th></tr>
+        <tr>
+          <td>
+            <ul>
+              <li>选题池：手动粘贴榜单 → 解析 → 热点来源入库（含来源备注与时间）</li>
+              <li>选题卡生成 3–5 张（结构化 JSON + 解析容错 + 重试）</li>
+              <li>大纲生成 5–8 节，可编辑排序与目标字数</li>
+              <li>作品工作台：章节列表、逐节生成、单节重试、中止/续跑</li>
+              <li>合规校对：规则 + 相似度（自有库/参考库）+ 模型，报告含定位与建议</li>
+              <li>人工终审签署（accepted / waived / need_edit）</li>
+              <li>番茄格式导出（txt 下载 + 复制）</li>
+              <li>服务端 <code>includeUsage</code> 与超时</li>
+            </ul>
+          </td>
+          <td>
+            <ul>
+              <li>粘贴一份 ≥5 行榜单，能解析出 ≥3 条候选且失败行有行号提示</li>
+              <li>生成 3 张选题卡 + 1 份大纲，JSON 解析成功率 ≥95%（失败可见并可重试）</li>
+              <li>5000 字成稿由 4–6 段拼成，段间无截断痕迹（读首尾各 50 字），总字数在目标 ±20% 内</li>
+              <li>生成中关闭标签页，重开后作品与已完成段落完整，任务显示"已中断"且可续跑，不重复已生成片段</li>
+              <li>单段失败仅重跑该段（网络面板可见请求数 = 1），已完成段落不被重写</li>
+              <li>报告每条 finding 点击能定位到原文片段；quote 无法在原文找到的条目不展示（计入 droppedQuotes）</li>
+              <li>未终审或 overall=block 时导出需二次确认；导出文本字数与 <code>countChars</code> 一致</li>
+              <li>每次任务有 tokens（上游给则真实，否则标"估算"）</li>
+              <li>无新增运行时依赖</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+
+      <h3>P2 · 完整版：批量与运营化</h3>
+      <table>
+        <tr><th>可交付物</th><th>验收标准</th></tr>
+        <tr>
+          <td>
+            <ul>
+              <li>批次：多选选题 × 数量 × 篇幅 × 风格，入队执行</li>
+              <li>并发 2、指数退避、幂等复用、暂停/继续/取消、单条重试</li>
+              <li>成本看板：任务 / 批次 / 日维度 tokens 与估算金额，阈值暂停</li>
+              <li>多作品库：搜索、按状态筛选、批量删除、作品级进度</li>
+              <li>报告留档与对比（每作品保留 5 份）</li>
+              <li>规则包外部化 + 导入导出 + 版本记录</li>
+              <li>参考库导入（用户提供对照文本）用于相似度</li>
+              <li>章节快照（生成前自动存一版，可回滚）</li>
+              <li>多标签页执行权选举（navigator.locks）</li>
+            </ul>
+          </td>
+          <td>
+            <ul>
+              <li>10 个选题 × 1 篇 × 5000 字（并发 2）能全部完成或给出分类失败原因；中断后续跑不产生重复计费</li>
+              <li>成本：批次合计 = 各任务之和；超 <code>costLimitYuan</code> 自动暂停并提示</li>
+              <li>50 篇 × 5000 字（≈25 万字）下，作品列表首屏 &lt;300ms，单章节保存 &lt;50ms</li>
+              <li>两个标签页同时打开批次页，只有一个在执行，另一个显示"由其他标签页执行"</li>
+              <li>更新规则包后重扫旧作品，报告 <code>rulepackVersion</code> 变更且结论可解释</li>
+              <li>备份 v2 导出 → 清空 → 导入，作品/章节/任务/报告全部还原</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+
+      <h3>P3 · 扩展位（只留接口，不实现）</h3>
+      <table>
+        <tr><th>预留</th><th>形式</th><th>边界</th></tr>
+        <tr><td>上架</td><td><code>src/lib/publish/provider.ts</code> 导出 <code>PublishProvider</code> 接口（<code>validate(work) / submit(work) / status(id)</code>），无实现；<code>Work.publish</code> 字段恒 <code>null</code></td><td>UI 按钮 disabled + tooltip「暂未开放」；不写任何平台协议、不存凭据</td></tr>
+        <tr><td>签约 / 账号</td><td>不建模型，只在 ADR 里记录"若做，需先解决身份与凭据存储"</td><td>不引入登录态、不上传内容</td></tr>
+        <tr><td>服务端工作区模式</td><td>ADR 记录：<code>server.mjs</code> 加 <code>/api/store</code> 把作品落 <code>data/</code>，换取"关页面也能批量跑"</td><td>P2 不做；若做需重议隐私承诺与备份方式</td></tr>
+      </table>
+
+      <div class="callout">
+        <strong>阶段闸门：</strong>P0 不与第一批改动"同文件同函数"合并；P1 只依赖第一批已稳定的 <code>ai.ts</code> 错误出口与 <code>storage.ts</code> 写入失败提示；P2 若发现队列在浏览器里不够用（用户要求关页面继续跑），再启动 P3 的服务端工作区 ADR。
+      </div>
+    </section>
+
+    <!-- ============ 7 ============ -->
+    <section id="risks">
+      <h2><span class="num">07</span>关键风险与取舍</h2>
+      <p class="lede">每条都给出取舍结论与触发条件，避免"什么都想要"。</p>
+
+      <table>
+        <tr><th>风险</th><th>具体表现</th><th>取舍</th><th>缓解</th></tr>
+        <tr>
+          <td><b>长文本存储</b></td>
+          <td>localStorage ~5MB 上限；现有 <code>saveDocs</code> 每次防抖全量重写；25 万字即逼近边界，且失败静默。</td>
+          <td><b>换 IDB</b>：新增实体一律 IDB；旧 <code>Doc</code> 不动。不选"服务端文件"，保纯本地定位。</td>
+          <td>章节级写入、报告保留 5 份、导入导出兜底、StorageError 可见、显示用量。</td>
+        </tr>
+        <tr>
+          <td><b>批量生成成本</b></td>
+          <td>10 篇 × 5000 字 ≈ 5 万字输出 + 选题/大纲/校对开销；上游按 token 计费，用户无感知。</td>
+          <td><b>默认串行、上限并发 2</b>；批次可设 <code>costLimitYuan</code>，超限暂停而非静默继续。</td>
+          <td>入队前预估（字数 × 单价）、执行中实时累计、失败不重复计费（幂等）。</td>
+        </tr>
+        <tr>
+          <td><b>合规准确性</b></td>
+          <td>模型可能漏判、误判、编造引用；平台条款也会变。</td>
+          <td><b>不承诺"过审"</b>：输出是"风险提示 + 建议"，最终由人工签署。相似度只覆盖自有库与用户参考库，不做全网查重。</td>
+          <td>quote 校验过滤幻觉、规则兜底、规则包可版本化更新、waived 必填理由留痕。</td>
+        </tr>
+        <tr>
+          <td><b>AI 内容标识</b></td>
+          <td>监管与平台对 AI 生成内容要求标识；稿子流出后无法自证来源。</td>
+          <td><b>逐章记录</b> <code>aiAssisted/aiMeta</code>，导出默认带声明段，可关闭但会留"未声明"警告。</td>
+          <td>报告记录模型、promptVersion、生成时间；备份含任务记录，可追溯。</td>
+        </tr>
+        <tr>
+          <td><b>热点来源合规</b></td>
+          <td>抓取榜单有 ToS 与法律风险；现有"AI 刷新热点"其实是模型记忆，容易被误当成真实榜单。</td>
+          <td><b>只做手动录入</b>（粘贴/CSV），<code>HotSource</code> 必填来源与时间；不做任何爬虫。</td>
+          <td>UI 明确区分"用户录入的热点"与"模型推测的趋势"，后者标灰且不作为依据。</td>
+        </tr>
+        <tr>
+          <td><b>浏览器内队列</b></td>
+          <td>关页面即停；多标签可能抢跑；休眠标签页定时器被节流。</td>
+          <td><b>接受</b>单次会话内完成批量；关页面即中断，重启可续跑。</td>
+          <td><code>navigator.locks</code> 选举、任务持久化、续跑从 checkpoint 开始。</td>
+        </tr>
+        <tr>
+          <td><b>改造侵入性</b></td>
+          <td><code>App.tsx</code> 已有 14 个 state；直接加工作台会变成第二个大容器。</td>
+          <td><b>独立容器 + hash 路由</b>，现有渲染路径零改动（只加 tab 与 provider）。</td>
+          <td>领域层不依赖 React；组件只经 store 读写。</td>
+        </tr>
+        <tr>
+          <td><b>无测试基建</b></td>
+          <td>零测试，批量逻辑回归成本高。</td>
+          <td><b>只对纯函数引入 vitest</b>（devDependency），不做组件测试。</td>
+          <td>每阶段给手工验收清单；关键路径（续跑、幂等、导出）用固定样例数据人工过一遍。</td>
+        </tr>
+      </table>
+
+      <h3>决策记录（ADR 摘要）</h3>
+      <table>
+        <tr><th>#</th><th>决策</th><th>主要理由</th><th>何时需要重新评估</th></tr>
+        <tr><td>ADR-1</td><td>作品/章节/任务/报告进 IndexedDB</td><td>容量、按记录写、避免全量重写</td><td>若允许落盘到本机文件（P3 工作区模式）</td></tr>
+        <tr><td>ADR-2</td><td>队列驻留浏览器，单例 + useSyncExternalStore</td><td>零依赖、与纯本地一致</td><td>用户明确要求关页面继续跑</td></tr>
+        <tr><td>ADR-3</td><td>长文分段生成（段 ≈ 900–1200 字）</td><td><code>maxTokens=2048</code> 与 <code>clip(8000)</code> 的硬约束</td><td>用户配置了 32k+ 输出模型且愿承担单次失败成本</td></tr>
+        <tr><td>ADR-4</td><td>合规 = 规则 + 相似度 + 模型 + 人工</td><td>单一模型不可靠，也不可解释</td><td>接入可用的官方查重/审核 API 时</td></tr>
+        <tr><td>ADR-5</td><td>热点只手动录入，不抓取</td><td>合规与可持续性</td><td>获得授权数据源或官方开放接口</td></tr>
+        <tr><td>ADR-6</td><td>hash 路由，不加 react-router</td><td>减少与第一批改动的冲突面</td><td>页面继续增长到 10+ 且需要嵌套路由时</td></tr>
+      </table>
+    </section>
+
+    <!-- ============ 8 ============ -->
+    <section id="deps">
+      <h2><span class="num">08</span>与第一批健壮性优化的依赖</h2>
+      <p class="lede">第一批正在另一任务落地，这里只声明接口契约与合并顺序，不重复设计其内容。</p>
+
+      <h3>8.1 需要第一批提供的契约（不可用时本方案的降级）</h3>
+      <table>
+        <tr><th>编号</th><th>契约</th><th>用途</th><th>若第一批未提供</th></tr>
+        <tr>
+          <td>C1</td>
+          <td>存储写入失败可见：<code>saveDocs/saveSettings</code> 失败能冒泡到 UI（或统一 <code>onStorageError</code>）</td>
+          <td>IDB 与 localStorage 共用同一错误通道，用户能感知"没存上"</td>
+          <td>P0 在 <code>db.ts</code> 内自建 <code>StorageError</code> + 全局提示；待第一批合并后收敛到同一出口（保留唯一实现）</td>
+        </tr>
+        <tr>
+          <td>C2</td>
+          <td>请求层错误分类与重试语义（401/403/429/5xx/abort 可区分）</td>
+          <td>队列按 <code>retriable</code> 决定是否退避重试</td>
+          <td>P1 在 <code>studio/errors.ts</code> 先实现 <code>classifyError</code>；合并时把它下沉到 <code>ai.ts</code>，<b>只保留一份</b></td>
+        </tr>
+        <tr>
+          <td>C3</td>
+          <td>统一 toast / confirm 通道</td>
+          <td>工作室在另一棵组件树，拿不到 <code>App</code> 内的 <code>showToast</code></td>
+          <td>P0 做 <code>ToastProvider</code>，把 App 内 toast 迁移进去（行为不变）</td>
+        </tr>
+        <tr>
+          <td>C4</td>
+          <td>备份/导入协议可扩展（版本号 + 未知字段保留）</td>
+          <td>v2 备份要带 studio 数据；v1 文件仍能导入</td>
+          <td>P0 先冻结 v2 结构，与第一批改动合流时统一实现；<b>禁止</b>两处各写一份 <code>exportData</code></td>
+        </tr>
+        <tr>
+          <td>C5</td>
+          <td>AbortController 语义统一（停止生成后不再回写 state）</td>
+          <td>批量任务取消、单段重试</td>
+          <td>队列层自持 controller，取消后丢弃回调结果（按 jobId 校验）</td>
+        </tr>
+        <tr>
+          <td>C6</td>
+          <td><code>maxTokens</code> 等参数校验（例如下限/非法值兜底）</td>
+          <td>分段长度依赖该值，异常值会导致空输出</td>
+          <td><code>segment.ts</code> 内按 <code>min(maxTokens, 4096)</code> 计算目标字数</td>
+        </tr>
+      </table>
+
+      <h3>8.2 文件级冲突矩阵（决定合并顺序）</h3>
+      <table>
+        <tr><th>文件</th><th>第一批可能触碰</th><th>本方案触碰</th><th>顺序建议</th></tr>
+        <tr><td><code>src/lib/storage.ts</code></td><td>是（写作失败提示 / 备份）</td><td>只读，不改</td><td>第一批先落；本方案不编辑该文件</td></tr>
+        <tr><td><code>src/lib/ai.ts</code></td><td>是（错误处理 / 超时）</td><td>增量改（usage 回调、classifyError）</td><td>第一批先落，P1 再增量追加，避免同函数对改</td></tr>
+        <tr><td><code>server.mjs</code></td><td>可能（错误码 / 超时）</td><td>增量改（includeUsage、超时）</td><td>合并前先看第一批是否已加超时，有则复用</td></tr>
+        <tr><td><code>src/App.tsx</code></td><td>是（toast / 错误边界）</td><td>接线级（tab、provider、路由分支）</td><td>第一批后改，改动控制在 30 行内</td></tr>
+        <tr><td><code>src/styles.css</code></td><td>可能</td><td>新增 <code>.studio-*</code> 前缀类</td><td>只追加，不改既有选择器；避免与第一批样式重排冲突</td></tr>
+        <tr><td><code>src/lib/types.ts</code></td><td>可能（Doc 字段）</td><td>不改（新类型放 <code>studio/models.ts</code>）</td><td>零冲突</td></tr>
+      </table>
+
+      <h3>8.3 依赖结论</h3>
+      <ul>
+        <li><b>P0 不被第一批阻塞</b>：新增目录 + 空壳路由，理论上可并行。唯一共享点是 <code>ToastProvider</code>（<code>App.tsx</code> 少量改动）与备份协议（建议等第一批定型再落）。</li>
+        <li><b>P1 被 C2 阻塞</b>：没有稳定的错误分类，队列重试策略只能"全部重试"，会在 401 上反复打请求、放大成本。若第一批未覆盖，P1 自带一份并在合并时下沉。</li>
+        <li><b>P2 被 C1/C4 强依赖</b>：批量产物一旦写入失败就丢失，且备份不带作品等于没有交付物。</li>
+        <li><b>验收口径共享</b>：第一批若建立手工冒烟清单或 CI（<code>tsc --noEmit</code>），本方案的每个阶段直接挂到同一清单，不另建体系。</li>
+      </ul>
+    </section>
+
+    <!-- ============ 9 ============ -->
+    <section id="scope">
+      <h2><span class="num">09</span>明确不做</h2>
+      <ul>
+        <li>不做登录、账号、多用户、云同步。</li>
+        <li>不做上架/发布/签约的自动化，只在上架处留 <code>PublishProvider</code> 与 <code>Work.publish</code> 扩展位，按钮置灰。</li>
+        <li>不抓取任何平台榜单，不做爬虫、不代理平台接口。</li>
+        <li>不做全网查重：相似度只对"自有作品库 + 用户导入参考库"生效。</li>
+        <li>不承诺合规结论等于平台审核结果；报告是辅助，人工终审必须存在。</li>
+        <li>不引入状态管理库、路由库、UI 组件库、数据库依赖；运行时依赖保持 React 两项。</li>
+        <li>不改变现有 <code>Doc</code> 模型与写作页交互，旧数据不强制迁移。</li>
+      </ul>
+
+      <div class="callout danger">
+        <strong>交付边界提醒：</strong>本设计的验收标准里，"合规"一律是可解释的<b>风险提示</b>（分级 + 引用 + 建议 + 留痕），不是"保证通过平台审核"。任何对外表述都应保持这一措辞，避免把工具能力包装成审核承诺。
+      </div>
+    </section>
+
+    <footer>达芬奇 · 番茄短篇生成与合规校对落地设计 · 基于 davinci 1.0.0 源码梳理</footer>
+  </main>
+</div>
+</body>
+</html>
