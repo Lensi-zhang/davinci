@@ -1,12 +1,3 @@
-export type Doc = {
-  id: string
-  title: string
-  content: string
-  createdAt: number
-  updatedAt: number
-  template?: string
-}
-
 /** 图标名放在 lib 层，避免 lib 反向依赖 components */
 export type IconName =
   | 'quill'
@@ -55,12 +46,4 @@ export type Settings = {
 export type ChatMessage = {
   role: 'system' | 'user' | 'assistant'
   content: string
-}
-
-export type EditMode = 'replace' | 'insert' | 'append'
-
-export type EditRequest = {
-  id: number
-  text: string
-  mode: EditMode
 }

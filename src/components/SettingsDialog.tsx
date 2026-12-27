@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Settings } from '../lib/types'
 import { testConnection } from '../lib/ai'
 import { Icon } from './Icons'
@@ -7,12 +7,8 @@ import Modal from './Modal'
 type Props = {
   open: boolean
   settings: Settings
-  docCount: number
   onClose: () => void
   onSave: (settings: Settings) => void
-  onExport: () => void
-  onImport: (text: string) => void
-  onClearAll: () => void
   onToast: (message: string) => void
 }
 
@@ -78,18 +74,13 @@ type TestState = { status: 'idle' | 'testing' | 'ok' | 'fail'; message: string }
 export default function SettingsDialog({
   open,
   settings,
-  docCount,
   onClose,
   onSave,
-  onExport,
-  onImport,
-  onClearAll,
   onToast,
 }: Props) {
   const [draft, setDraft] = useState<Settings>(settings)
   const [showKey, setShowKey] = useState(false)
   const [test, setTest] = useState<TestState>({ status: 'idle', message: '' })
-  const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (open) {
@@ -269,8 +260,8 @@ export default function SettingsDialog({
 
         <section className="setting-block">
           <div className="block-title">
-            <Icon name="download" size={14} />
-            外观与数据
+            <Icon name="sun" size={14} />
+            外观
           </div>
 
           <label className="field">
@@ -284,52 +275,9 @@ export default function SettingsDialog({
             </select>
           </label>
 
-          <div className="data-row">
-            <span className="data-hint">当前 {docCount} 篇文档保存在本机浏览器中</span>
-            <div className="data-btns">
-              <button className="btn btn-outline btn-sm" onClick={onExport}>
-                <Icon name="download" size={13} />
-                导出备份
-              </button>
-              <button className="btn btn-outline btn-sm" onClick={() => fileRef.current?.click()}>
-                <Icon name="upload" size={13} />
-                导入备份
-              </button>
-              <button
-                className="btn btn-danger btn-sm"
-                onClick={() => {
-                  if (confirm('确定清空所有本地文档与设置？此操作不可撤销。')) {
-                    onClearAll()
-                    onClose()
-                  }
-                }}
-              >
-                <Icon name="trash" size={13} />
-                清空数据
-              </button>
-            </div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="application/json,.json"
-              hidden
-              onChange={async (e) => {
-                const file = e.target.files?.[0]
-                if (!file) return
-                try {
-                  onImport(await file.text())
-                  onToast('备份已导入')
-                } catch (err) {
-                  onToast(`导入失败：${(err as Error).message}`)
-                }
-                e.target.value = ''
-              }}
-            />
-          </div>
-
           <div className="about-row">
             <span>达芬奇 · AI 写作工作室 v{__APP_VERSION__}</span>
-            <span className="about-keys">Ctrl+S 保存 · Ctrl+, 设置 · Ctrl+B 加粗</span>
+            <span className="about-keys">Ctrl+, 设置</span>
           </div>
         </section>
       </div>

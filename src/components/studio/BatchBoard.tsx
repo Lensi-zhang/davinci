@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CATEGORIES } from '../../lib/materials'
+import { CATEGORIES } from '../../lib/categories'
 import type { Settings } from '../../lib/types'
 import { navigate } from '../../lib/useHashRoute'
 import { notifyStudioChange } from '../../lib/studio/bus'
