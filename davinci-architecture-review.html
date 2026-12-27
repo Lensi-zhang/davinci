@@ -1,0 +1,1165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>达芬奇 · 存量改造梳理与优化清单</title>
+<style>
+  :root {
+    --bg: #f6f2e9;
+    --surface: #fffdf8;
+    --panel: #efe7d8;
+    --line: #e0d5c2;
+    --ink: #241f19;
+    --ink-soft: #4d4436;
+    --muted: #7d6e58;
+    --accent: #a4412a;
+    --gold: #8a6420;
+    --ok: #3f6b45;
+    --danger: #a33a27;
+    --radius: 10px;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--ui); line-height: 1.75; font-size: 15px;
+  }
+  .page { max-width: 1080px; margin: 0 auto; padding: 40px 28px 96px; }
+  header.top { border-bottom: 2px solid var(--ink); padding-bottom: 20px; margin-bottom: 12px; }
+  .kicker { font-size: 12px; letter-spacing: .18em; color: var(--accent); font-weight: 600; }
+  h1 { font-size: 30px; line-height: 1.3; margin: 10px 0 8px; letter-spacing: -.01em; }
+  .sub { color: var(--ink-soft); margin: 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
+  .chip { font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; color: var(--ink-soft); }
+  .chip b { color: var(--ink); font-weight: 600; }
+  nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; margin: 26px 0 34px; }
+  nav.toc ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav.toc li { margin: 3px 0; }
+  nav.toc a { color: var(--ink-soft); text-decoration: none; }
+  nav.toc a:hover { color: var(--accent); }
+  h2 { font-size: 22px; margin: 46px 0 6px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 30px 0 10px; }
+  h4 { font-size: 14px; margin: 22px 0 6px; color: var(--ink-soft); letter-spacing: .04em; }
+  p { margin: 8px 0; }
+  small { color: var(--muted); }
+  code { font-family: var(--mono); font-size: .88em; background: var(--panel); border-radius: 4px; padding: 1px 5px; color: #6b3a22; }
+  pre { background: #211c16; color: #ece2d2; padding: 16px 18px; border-radius: var(--radius); overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; }
+  pre code { background: none; color: inherit; padding: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 6px; font-size: 13.5px; background: var(--surface); }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--panel); font-weight: 600; font-size: 12.5px; color: var(--ink-soft); }
+  tbody tr:nth-child(even) { background: #fbf7ee; }
+  .callout { border-left: 3px solid var(--accent); background: var(--surface); padding: 12px 16px; border-radius: 0 var(--radius) var(--radius) 0; margin: 16px 0; }
+  .callout.good { border-left-color: var(--ok); }
+  .callout.warn { border-left-color: var(--gold); }
+  .callout p:first-child { margin-top: 0; }
+  .callout p:last-child { margin-bottom: 0; }
+  .batch { margin: 34px 0 0; }
+  .batch-head { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; }
+  .batch-head h3 { margin: 0; }
+  .batch-head .note { font-size: 12.5px; color: var(--muted); }
+  .item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px 6px; margin: 14px 0; }
+  .item > .head { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-bottom: 8px; }
+  .item > .head .id { font-family: var(--mono); font-size: 12px; font-weight: 700; color: #fff; background: var(--ink); border-radius: 5px; padding: 1px 7px; }
+  .item > .head h4 { margin: 0; font-size: 15px; color: var(--ink); letter-spacing: 0; flex: 1 1 320px; }
+  .tag { font-size: 11px; border-radius: 999px; padding: 2px 8px; border: 1px solid; white-space: nowrap; font-style: normal; }
+  .g-h { color: #7c2d17; border-color: #d8a595; background: #fdeee8; }
+  .g-m { color: #7a5a12; border-color: #ddc799; background: #fbf3df; }
+  .g-l { color: #4d5a63; border-color: #c3ccd2; background: #f0f4f6; }
+  .r-l { color: #2f5b36; border-color: #a9c6ae; background: #eef5ef; }
+  .r-m { color: #7a5a12; border-color: #ddc799; background: #fbf3df; }
+  .r-h { color: #8f2b18; border-color: #dda593; background: #fbeae5; }
+  .w-s { color: #44403a; border-color: var(--line); background: #f3ede2; }
+  .w-m { color: #44403a; border-color: var(--line); background: #f3ede2; }
+  .w-l { color: #44403a; border-color: var(--line); background: #f3ede2; }
+  dl.fields { margin: 0; }
+  dl.fields dt { font-size: 11.5px; letter-spacing: .1em; color: var(--accent); font-weight: 600; margin-top: 10px; }
+  dl.fields dd { margin: 2px 0 0; color: var(--ink-soft); }
+  dl.fields dd ul { margin: 4px 0 0; padding-left: 18px; }
+  dl.fields dd li { margin: 2px 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 820px) {
+    .two { grid-template-columns: 1fr; }
+    nav.toc ol { columns: 1; }
+  }
+  ol.steps { padding-left: 20px; }
+  ol.steps > li { margin: 8px 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  footer { margin-top: 60px; border-top: 1px solid var(--line); padding-top: 14px; font-size: 12.5px; color: var(--muted); }
+  @media print {
+    body { background: #fff; font-size: 11.5pt; }
+    nav.toc { display: none; }
+    .item, table { break-inside: avoid; }
+    pre { background: #f2f2f2; color: #111; border: 1px solid #ddd; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="top">
+  <div class="kicker">DAVINCI · 存量改造</div>
+  <h1>达芬奇 AI 写作工作室：只读代码梳理与优化清单</h1>
+  <p class="sub">范围：<code>Lensi-zhang/davinci</code>（main，本地快照 <code>db123c2 feat: 达芬奇 1.0.0 首个正式版本</code>）· 19 个源文件 / 约 5,400 行 · 只做分析设计，未改动仓库任何代码</p>
+  <div class="meta">
+    <span class="chip">前端 <b>Vite 5 + React 18 + TS 5</b></span>
+    <span class="chip">服务 <b>server.mjs（Node 标准库）</b></span>
+    <span class="chip">存储 <b>localStorage</b></span>
+    <span class="chip">模型 <b>OpenAI 兼容 /chat/completions</b></span>
+    <span class="chip">端口 <b>5177 开发 / 5178 生产</b></span>
+    <span class="chip">基线 <b>tsc 通过 · build 通过</b></span>
+  </div>
+</header>
+
+<nav class="toc">
+  <ol>
+    <li><a href="#summary">结论摘要与基线证据</a></li>
+    <li><a href="#state">现状梳理：模块边界 · 状态编排 · 数据流</a></li>
+    <li><a href="#problems">关键问题索引（P0/P1/P2）</a></li>
+    <li><a href="#server">server.mjs 专项</a></li>
+    <li><a href="#plan">优化清单（分四批，含验收标准）</a></li>
+    <li><a href="#roadmap">改造路线与每阶段验证方式</a></li>
+    <li><a href="#compare">重大改动方案对比与风险</a></li>
+    <li><a href="#evidence">附录：实测记录与未覆盖项</a></li>
+  </ol>
+</nav>
+
+<!-- ================= 摘要 ================= -->
+<h2 id="summary">结论摘要与基线证据</h2>
+
+<p>这套代码的<strong>骨架是健康的</strong>：没有后端业务、没有隐式全局状态、没有复杂状态库，数据流是单向的，「AI 结果确认后才写入」的产品原则也被代码严格守住（<code>AIPanel</code> 只产出 <code>EditRequest</code>，写入动作在 <code>Editor</code>）。真正需要改造的不是「架构不够时髦」，而是三处<strong>边界缺失</strong>：</p>
+
+<ol class="steps">
+  <li><strong>数据安全边界</strong>：保存失败被静默吞掉、关窗前的编辑会丢、长选区被裁剪后仍允许「替换选中」——这三点都会造成<em>不可恢复的正文丢失</em>。</li>
+  <li><strong>服务健壮性边界</strong>：<code>server.mjs</code> 没有任何顶层错误兜底，已实测「一个畸形 URL 就让进程退出」「<code>/../dist-secret/x</code> 读到 dist 兄弟目录」「<code>/api/chatx</code> 被当作代理」。</li>
+  <li><strong>性能边界</strong>：所有正文装在一个 <code>docs</code> 数组里，每次按键都会让侧栏重算全库字数、分屏预览重解析全文、流式输出每个 token 都重算字数；文档一长，输入延迟随<em>总字数</em>增长。</li>
+</ol>
+
+<div class="callout good">
+  <p><strong>建议的推进顺序</strong>：先用一批「低风险快落地」把边界补齐（服务端不崩、保存可感知、清空彻底、依赖可复现），再修编辑语义（裁剪/归属/选区），之后才动状态拆分与性能，最后补测试与体验。清单共 29 项：<strong>第一批 10 项（低风险）</strong>、第二批 8 项（语义正确性）、第三批 6 项（性能结构）、第四批 5 项（工程与体验）。</p>
+</div>
+
+<h3>基线证据（在 <code>/tmp</code> 副本执行，仓库零改动）</h3>
+<table>
+  <thead><tr><th>验证项</th><th>命令</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>类型检查</td><td><code>npx tsc --noEmit</code></td><td>通过，无输出（严格模式已开启：<code>strict</code>、<code>noUnusedLocals</code>）</td></tr>
+    <tr><td>生产构建</td><td><code>npm run build</code></td><td>44 modules；<code>index.js 193.69 kB / gzip 71.69 kB</code>，<code>index.css 26.39 kB / gzip 5.83 kB</code>，<code>index.html 0.83 kB</code>，577ms</td></tr>
+    <tr><td>服务启动</td><td><code>node server.mjs</code></td><td>正常监听，<code>/api/health</code> 返回 <code>{"ok":true,...}</code></td></tr>
+    <tr><td>依赖安装</td><td><code>npm install</code></td><td>67 packages / 9s（无锁文件，故为浮动版本）</td></tr>
+  </tbody>
+</table>
+<p><small>环境：Node v22.23.4 · npm 10.9.9 · Linux。后续每个阶段都以这张表为回归基准（体积、启动、健康检查）。</small></p>
+
+<!-- ================= 现状 ================= -->
+<h2 id="state">一、现状梳理</h2>
+
+<h3>1.1 模块边界</h3>
+<table>
+  <thead><tr><th>层</th><th>文件（行数）</th><th>职责</th><th>观察</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>入口</td>
+      <td><code>index.html</code> · <code>src/main.tsx</code>（10）</td>
+      <td>挂载 root，StrictMode</td>
+      <td>主题在 HTML 里写死 <code>data-theme="light"</code>（index.html:2），与运行时主题脱节</td>
+    </tr>
+    <tr>
+      <td>容器</td>
+      <td><code>src/App.tsx</code>（316）</td>
+      <td>全部状态与编排：文档、活动文档、设置、选材、选区、编辑指令、5 个弹窗开关、快捷键、toast、4 个持久化副作用</td>
+      <td>典型「上帝容器」：11 个 <code>useState</code>（32-45）+ 5 个副作用（71-94）+ 6 个业务动作（120-166）</td>
+    </tr>
+    <tr>
+      <td>视图</td>
+      <td><code>Sidebar</code>(159) · <code>Editor</code>(235) · <code>AIPanel</code>(291) · <code>SettingsDialog</code>(354) · <code>MaterialLibrary</code>(224) · <code>TemplatePicker</code>(51) · <code>Icons</code>(106)</td>
+      <td>无状态或少状态组件，数据靠 props 下发、回调上报</td>
+      <td>边界清晰；但 <code>AIPanel</code>/<code>MaterialLibrary</code> 各自实现了一套流式编排与中止逻辑</td>
+    </tr>
+    <tr>
+      <td>领域</td>
+      <td><code>lib/types</code>(35) · <code>storage</code>(141) · <code>ai</code>(155) · <code>prompts</code>(185) · <code>templates</code>(308) · <code>materials</code>(473) · <code>text</code>(146)</td>
+      <td>类型、持久化、SSE、提示词、模板与题材数据、Markdown 渲染</td>
+      <td>纯函数为主，易测；但 <code>prompts.ts:2</code> 反向依赖 <code>components/Icons</code>，<code>storage</code> 与 <code>materials</code> 各写一套 localStorage 读写</td>
+    </tr>
+    <tr>
+      <td>服务</td>
+      <td><code>server.mjs</code>(202)</td>
+      <td>静态托管 <code>dist</code> + SPA 回退 + <code>POST /api/chat</code> 流式透传 + <code>/api/health</code></td>
+      <td>零依赖实现，流式零缓冲（126-148）；无顶层错误兜底、无超时、无缓存头</td>
+    </tr>
+    <tr>
+      <td>样式</td>
+      <td><code>styles.css</code>(1,837)</td>
+      <td>单文件样式，CSS 变量双主题（1-45）</td>
+      <td>无 <code>prefers-color-scheme</code>、无 <code>:focus-visible</code>、无 <code>prefers-reduced-motion</code>；断点 3 档（1741/1750/1780）</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>1.2 状态编排与数据流</h3>
+<pre><code>[localStorage: davinci.docs.v1 / settings.v1 / active.v1 / materials.v1]
+        │  loadDocs() · loadSettings() · loadMaterials()（初始化器内同步读取，loadDocs 空库时会写回种子文档）
+        ▼
+App  state: docs[] · activeId · settings · materials · selection · editRequest · UI flags · saving · toast
+        │                     ▲                              │
+        │ props               │ 回调                          │ effects（防抖 500ms / 即时）
+        ▼                     │                              ▼
+Sidebar ──onSelect/onDelete/onRename──┐            saveDocs / saveSettings / saveActiveId / saveMaterials
+Editor  ──onContentChange/onSelectionChange── updateDoc(id, patch)
+AIPanel ──streamChat(SSE)──► lib/ai ──► [useProxy ? POST /api/chat ──► server.mjs ──► 上游 /chat/completions
+                                                  : POST {baseUrl}/chat/completions（浏览器直连）]
+AIPanel ──onApply(text, mode)──► pushEdit ──► EditRequest{id,text,mode} ──► Editor 计算新全文 ──► onContentChange
+</code></pre>
+
+<p><strong>值得保留的设计</strong>：AI 结果不直接落库，必须以 <code>EditRequest</code> 形式回到编辑器、由用户点「替换 / 插入 / 追加」才写入（<code>AIPanel.tsx:262-282</code> → <code>App.tsx:253-257</code> → <code>Editor.tsx:44-80</code>）。这是产品信任的基础，改造时必须保住。</p>
+
+<h4>数据流中的关键问题（按影响排序）</h4>
+<table>
+  <thead><tr><th>#</th><th>问题</th><th>证据</th><th>后果</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>D1</td>
+      <td>编辑指令与文档无归属关系</td>
+      <td><code>types.ts:31-35</code>（无 <code>docId</code>）；<code>Editor.tsx:46-47</code> 只按自增 <code>id</code> 去重；<code>Editor.tsx:82-103</code> 无文档时直接渲染 hero</td>
+      <td>无文档时「插入文档」静默丢弃却提示成功；切换文档后旧结果能写进新文档</td>
+    </tr>
+    <tr>
+      <td>D2</td>
+      <td>选区有两个来源且互不校验</td>
+      <td>App 持有 <code>selection</code>（<code>App.tsx:35,65-69</code>）；Editor 仅在 <code>document.activeElement === el</code> 时同步（<code>Editor.tsx:34-42</code>）；AIPanel 用 App 的区间取文本（<code>AIPanel.tsx:68-70</code>）；Editor 应用时又重读 DOM 选区（<code>Editor.tsx:51-53</code>）</td>
+      <td>失焦后区间漂移 → 替换位置错、插入位置错</td>
+    </tr>
+    <tr>
+      <td>D3</td>
+      <td>发送内容与替换范围不是同一个区间</td>
+      <td><code>AIPanel.tsx:70-76</code> 裁剪到 8000/4000 字；<code>AIPanel.tsx:265</code> 仍给「替换选中」；<code>Editor.tsx:62-64</code> 用完整选区替换</td>
+      <td>长选区「润色 → 替换」会把选区尾部正文永久删掉（随后被自动保存落盘）</td>
+    </tr>
+    <tr>
+      <td>D4</td>
+      <td>持久化与状态机脱钩</td>
+      <td><code>App.tsx:75-82</code> 防抖写入；<code>storage.ts:31-37</code> 失败仅 <code>console.warn</code>；<code>Editor.tsx:148</code>「已保存」只看 <code>saving</code> 布尔；全仓无 <code>beforeunload</code>/<code>visibilitychange</code></td>
+      <td>写入失败仍显示已保存；关窗/切标签前的最后一次编辑丢失</td>
+    </tr>
+    <tr>
+      <td>D5</td>
+      <td>派生数据无缓存边界</td>
+      <td><code>Sidebar.tsx:29-48</code> 依赖 <code>docs</code> 的 memo → 每次按键重算每篇 <code>countChars</code>/<code>firstLine</code>（141-146）；<code>Editor.tsx:221-224</code> 分屏预览每次渲染整篇 <code>renderMarkdown</code>；<code>AIPanel.tsx:225</code> 每个 token 都 <code>countChars(result)</code></td>
+      <td>输入/流式延迟随总字数增长（正则扫描 + Markdown 解析 + 全列表重渲染）</td>
+    </tr>
+    <tr>
+      <td>D6</td>
+      <td>渲染期副作用</td>
+      <td><code>App.tsx:32-33</code> <code>loadDocs()</code> 调用两次（第二次喂给 <code>loadActiveId</code>）；<code>storage.ts:68-74</code> 空库时在读取函数里写 localStorage</td>
+      <td>初始化器不纯，StrictMode 下重复执行；后续若接入并发渲染会放大</td>
+    </tr>
+    <tr>
+      <td>D7</td>
+      <td>AI 流式无生命周期管理</td>
+      <td>关闭 AI 抽屉只切 class（<code>App.tsx:247</code>），组件常驻、不 abort；<code>MaterialLibrary.tsx:75-113</code> 关闭弹窗不 abort 且无停止按钮；<code>ai.ts:78</code> 与 <code>server.mjs:89</code> 的 <code>fetch</code> 均无超时</td>
+      <td>上游卡住 → 永久 loading；关面板仍继续计费</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="problems">二、关键问题索引（P0 / P1 / P2）</h2>
+
+<table>
+  <thead><tr><th>级别</th><th>问题</th><th>位置</th><th>清单编号</th></tr></thead>
+  <tbody>
+    <tr><td><strong>P0 数据丢失/崩溃</strong></td><td>畸形 URL 使服务进程退出</td><td><code>server.mjs:152</code></td><td>F1</td></tr>
+    <tr><td>P0</td><td>长选区被裁剪后仍整体替换 → 丢字</td><td><code>AIPanel.tsx:70-76,265</code> + <code>Editor.tsx:62-64</code></td><td>S1</td></tr>
+    <tr><td>P0</td><td>保存失败静默 + 关窗前编辑丢失</td><td><code>storage.ts:31-37</code> · <code>App.tsx:75-82</code></td><td>F3</td></tr>
+    <tr><td>P0</td><td>无文档时「插入文档」丢内容</td><td><code>Editor.tsx:44-50,82-103</code></td><td>S2</td></tr>
+    <tr><td>P0</td><td>AI 结果跨文档串台</td><td><code>AIPanel.tsx:29,82-83</code></td><td>S3</td></tr>
+    <tr><td><strong>P1 正确性/安全</strong></td><td>静态目录前缀校验可被绕过</td><td><code>server.mjs:153-159</code></td><td>F2</td></tr>
+    <tr><td>P1</td><td>服务默认监听全网卡，代理无来源校验</td><td><code>server.mjs:195,59-79</code></td><td>S8</td></tr>
+    <tr><td>P1</td><td>预览链接 <code>href</code> 未过滤（可到 <code>javascript:</code>）</td><td><code>text.ts:53-59</code> + <code>Editor.tsx:221-224</code></td><td>S6</td></tr>
+    <tr><td>P1</td><td>超时/中止缺失</td><td><code>ai.ts:78,96-130</code> · <code>MaterialLibrary.tsx:75-113</code></td><td>S5</td></tr>
+    <tr><td>P1</td><td>读取数据无 schema 校验</td><td><code>storage.ts:21-29,84-87</code></td><td>S7</td></tr>
+    <tr><td>P1</td><td>「清空数据」不清选材库</td><td><code>storage.ts:133-141</code> · <code>materials.ts:17</code></td><td>F4</td></tr>
+    <tr><td>P1</td><td>选区双通道不一致</td><td><code>Editor.tsx:34-42,51-53</code></td><td>S4</td></tr>
+    <tr><td><strong>P2 性能/结构</strong></td><td>全量 docs 单状态 + 每键重算</td><td><code>App.tsx:32,120-124</code> · <code>Sidebar.tsx:29-48</code></td><td>P1</td></tr>
+    <tr><td>P2</td><td>流式渲染逐 token 提交</td><td><code>AIPanel.tsx:105-108</code> · <code>MaterialLibrary.tsx:96-98</code></td><td>P2</td></tr>
+    <tr><td>P2</td><td>流式编排三份副本</td><td><code>ai.ts</code> · <code>AIPanel.tsx:57-124</code> · <code>MaterialLibrary.tsx:75-113</code></td><td>P3</td></tr>
+    <tr><td>P2</td><td>请求参数/默认值在前后端各写一份</td><td><code>ai.ts:42-64</code> · <code>server.mjs:59-86</code> · <code>storage.ts:8-19</code></td><td>P6</td></tr>
+  </tbody>
+</table>
+
+<h2 id="server">三、server.mjs 专项</h2>
+
+<p><strong>做得对的部分</strong>：流式响应零缓冲直传（<code>server.mjs:133-139</code>）；<code>res.on('close')</code> 时中断上游（81）；请求体 8MB 上限（38）；<code>X-Accel-Buffering: no</code>（130）；SPA 回退（161-163）。</p>
+
+<table>
+  <thead><tr><th>问题</th><th>位置</th><th>实测结果</th><th>改法要点</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>畸形百分号编码直接抛 <code>URIError</code>，无人捕获，进程退出</td>
+      <td>152</td>
+      <td><code>curl --path-as-is /%E4</code> → 连接被重置（000），随后 <code>/api/health</code> 也 000，日志 <code>URIError: URI malformed</code></td>
+      <td><code>decodeURIComponent</code> 包 try/catch 返回 400；路由回调整体 try/catch；<code>server.on('error')</code></td>
+    </tr>
+    <tr>
+      <td>前缀校验未带路径分隔符，可越出 <code>dist</code></td>
+      <td>153-159</td>
+      <td><code>/../dist-secret/s.txt</code> 返回了兄弟目录内容（LEAK）</td>
+      <td>用 <code>path.relative(DIST, filePath)</code> 判定，禁止 <code>..</code> 与绝对路径</td>
+    </tr>
+    <tr>
+      <td>路由前缀过宽</td>
+      <td>179</td>
+      <td><code>POST /api/chatx</code> 进入了代理（返回 401 而非 404）</td>
+      <td>解析 URL 后 <code>pathname === '/api/chat'</code> 精确比较</td>
+    </tr>
+    <tr>
+      <td>无端口占用/运行时错误兜底</td>
+      <td>178-193,195</td>
+      <td>重复启动打印原始 <code>EADDRINUSE</code> 堆栈，无中文提示</td>
+      <td><code>server.on('error')</code> 分类提示并 <code>exit(1)</code>；<code>handleChat(...).catch()</code></td>
+    </tr>
+    <tr>
+      <td>无上游超时</td>
+      <td>89</td>
+      <td>未实测（需可控上游），代码上无 <code>AbortSignal.timeout</code></td>
+      <td>60s 超时 → 504 + 明确文案</td>
+    </tr>
+    <tr>
+      <td>默认绑定全部网卡，代理接受任意 <code>baseUrl</code>/<code>apiKey</code></td>
+      <td>195,59-79</td>
+      <td>代码可读事实</td>
+      <td>默认 <code>127.0.0.1</code>，<code>HOST</code> 显式覆盖；校验 Origin；可选 token</td>
+    </tr>
+    <tr>
+      <td>静态文件：同步 <code>existsSync/statSync</code>、两次判断（TOCTOU）、<code>createReadStream</code> 无 error 监听、无缓存头/压缩</td>
+      <td>161-175</td>
+      <td>代码可读事实</td>
+      <td><code>fs.promises.stat</code> 单次判定；带 hash 资源 <code>immutable</code>，<code>index.html</code> <code>no-cache</code>；流错误 500/404</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ================= 清单 ================= -->
+<h2 id="plan">四、优化清单（按收益/风险排序）</h2>
+
+<div class="legend">
+  <span><i class="tag g-h">收益 高</i> / <i class="tag g-m">中</i> / <i class="tag g-l">低</i></span>
+  <span><i class="tag r-l">风险 低</i> / <i class="tag r-m">中</i> / <i class="tag r-h">高</i></span>
+  <span><i class="tag w-s">工作量 S（单文件小改）</i> <i class="tag w-m">M（跨 2-3 文件）</i> <i class="tag w-l">L（跨模块/需迁移）</i></span>
+  <span>编号：<b>F</b>=快速修复 · <b>S</b>=语义修复 · <b>P</b>=性能结构 · <b>E</b>=工程体验</span>
+</div>
+
+<!-- ---------- 批次一 ---------- -->
+<div class="batch">
+  <div class="batch-head"><h3>第一批 · 低风险、可立即落地</h3><span class="note">全部集中在「边界与一致性」，互不冲突，可 1 项 1 commit</span></div>
+
+  <div class="item" id="F1">
+    <div class="head"><span class="id">F1</span><h4>服务端异常无兜底：一个畸形 URL 就让进程退出</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>server.mjs:152</code> 直接对 <code>req.url</code> 调 <code>decodeURIComponent</code>，非法百分号编码抛 <code>URIError</code>；<code>178-193</code> 的 <code>createServer</code> 回调对 <code>handleChat</code> 的 Promise 未 <code>.catch</code>；全文件无 <code>server.on('error')</code>。</dd>
+      <dt>影响</dt>
+      <dd>任何本地/局域网请求 <code>GET /%E4</code> 即可让写作服务退出（已实测）；端口被占用时用户只看到 Node 原始堆栈，无法自助排查。</dd>
+      <dt>建议改法</dt>
+      <dd>① <code>serveStatic</code> 内 <code>try { decodeURIComponent } catch { 400 }</code>；② 路由回调包一层 <code>try/catch</code>，异步调用补 <code>.catch(err =&gt; sendJson(res,500,...))</code>；③ 增加 <code>server.on('error')</code>，<code>EADDRINUSE</code> 输出「端口 5178 已被占用，请关闭其他实例或设置 PORT」并 <code>process.exit(1)</code>；④ <code>process.on('uncaughtException')</code> 只记日志不静默吞。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>server.mjs</code>（151-193、195-202）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li><code>curl -s -o /dev/null -w "%{http_code}" --path-as-is http://localhost:5178/%E4</code> 返回 <code>400</code>，且随后 <code>/api/health</code> 仍 <code>200</code></li>
+        <li>重复启动第二个实例：输出中文占用提示，退出码 1，无堆栈</li>
+        <li>对不存在路径返回 404 时同样不崩</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F2">
+    <div class="head"><span class="id">F2</span><h4>静态目录校验与 API 路由匹配都过宽</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>server.mjs:155</code> 用 <code>filePath.startsWith(DIST)</code> 判越界，没有分隔符，<code>/../dist-x/</code> 能通过；<code>179</code> 用 <code>req.url.startsWith('/api/chat')</code>，<code>/api/chatx</code>、<code>/api/chat/anything</code> 都会被当代理。</dd>
+      <dt>影响</dt>
+      <dd>已实测 <code>/../dist-secret/s.txt</code> 读到兄弟目录文件；路由过宽会让未来新增的 <code>/api/chat-*</code> 接口被劫持。当前发布包内没有 <code>dist*</code> 兄弟目录，属纵深防御类必修项。</dd>
+      <dt>建议改法</dt>
+      <dd>① <code>const rel = path.relative(DIST, filePath); if (rel.startsWith('..') || path.isAbsolute(rel)) return 403</code>；② 用 <code>new URL(req.url, 'http://localhost')</code> 拿 <code>pathname</code>，与 <code>/api/chat</code>、<code>/api/health</code> 精确比较（<code>/api/health</code> 也应只接受 GET）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>server.mjs</code>（151-159、178-193）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li><code>/../dist-x/a.txt</code>（同级目录存在时）返回 403</li>
+        <li><code>POST /api/chatx</code> 不再进入代理（404/405）</li>
+        <li>正常静态资源、<code>/api/chat</code>、<code>/api/health</code> 行为不变</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F3">
+    <div class="head"><span class="id">F3</span><h4>保存状态不可信：失败静默、关窗前丢字</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-l">风险 低</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>App.tsx:75-82</code> 500ms 防抖后调用 <code>saveDocs</code>；<code>storage.ts:31-37</code> 写入异常只 <code>console.warn</code>；<code>App.tsx:44</code> 的 <code>saving</code> 只表示「定时器在跑」，<code>Editor.tsx:148</code> 据此显示「已保存」；全仓无 <code>beforeunload</code>/<code>visibilitychange</code>。</dd>
+      <dt>影响</dt>
+      <dd>localStorage 超配额（约 5MB）、隐私模式、浏览器禁用存储时，写入失败但界面显示「已保存」，刷新后正文全部消失；关窗或切标签瞬间的最后一次编辑也不会落盘。</dd>
+      <dt>建议改法</dt>
+      <dd>① <code>saveDocs</code> 返回 <code>{ok:boolean; error?:string}</code>（区分 <code>QuotaExceededError</code>）；② App 侧把 <code>saving</code> 换成状态机 <code>idle|saving|saved|error</code>，<code>error</code> 时 Toast + 顶栏常驻「保存失败，请导出备份」；③ <code>beforeunload</code> 与 <code>visibilitychange(hidden)</code> 时同步 flush 待写数据；④ 保存动作统一走一个 <code>flush()</code>，Ctrl+S 复用（`App.tsx:100-105` 现在另写一份）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/storage.ts</code>（31-37、80-82）· <code>src/App.tsx</code>（44、75-82、96-105）· <code>src/components/Editor.tsx</code>（145-149）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>用 DevTools 把站点存储配额压低（或隐私模式）使其写入失败 → 界面出现「保存失败」，不再显示「已保存」</li>
+        <li>输入后立刻关闭标签页，重新打开内容完整（无 500ms 窗口丢失）</li>
+        <li>连续输入 2 秒后显示「已保存」，且 <code>localStorage['davinci.docs.v1']</code> 与界面一致</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F4">
+    <div class="head"><span class="id">F4</span><h4>「清空数据」不彻底，隐私承诺与实际不一致</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>storage.ts:133-141</code> 只删 docs/active/settings 三个键；选材库键 <code>davinci.materials.v1</code>（<code>materials.ts:17</code>）未删；<code>App.tsx:298-303</code> 只重置 docs/activeId/selection，内存里的 <code>settings</code> 与 <code>materials</code> 保留，下一次改动会把设置又写回 localStorage。</dd>
+      <dt>影响</dt>
+      <dd>用户以为「清空所有本地数据」，实际 AI 生成题材仍在、设置随后复活；与 README「一键清空」和隐私表述不符。</dd>
+      <dt>建议改法</dt>
+      <dd>在 <code>storage.ts</code> 维护键清单（或清空所有以 <code>davinci.</code> 为前缀的键），<code>clearAll()</code> 遍历删除；App 侧同时 <code>setSettings(defaultSettings)</code>、<code>setMaterials(内置)</code>、<code>setAiSeed(null)</code>。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/storage.ts</code>（133-141）· <code>src/App.tsx</code>（298-303）· <code>src/lib/materials.ts</code>（17）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>清空后 <code>Object.keys(localStorage).filter(k =&gt; k.startsWith('davinci.'))</code> 长度为 0（或仅剩默认设置）</li>
+        <li>刷新后主题回默认色、选材库只剩内置 29 条、AI 题材为空</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F5">
+    <div class="head"><span class="id">F5</span><h4>暗色主题首帧闪白</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>index.html:2</code> 写死 <code>data-theme="light"</code>；主题只在 <code>App.tsx:71-73</code> 的 effect 里写入 <code>document.documentElement.dataset.theme</code>，而 effect 在首帧之后执行；<code>styles.css:26</code> 仅靠 <code>[data-theme='dark']</code> 覆盖变量。</dd>
+      <dt>影响</dt>
+      <dd>暗色用户每次刷新先看到一帧亮色（大屏/夜间体感明显），与本项目「手稿风、克制」的调性不符。</dd>
+      <dt>建议改法</dt>
+      <dd><code>index.html</code> 的 <code>&lt;head&gt;</code> 内联 3-5 行脚本：读 <code>localStorage['davinci.settings.v1']</code> 的 <code>theme</code>，合法则写入 <code>dataset.theme</code>，异常回落 light；App 的 effect 保留用于运行时切换。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>index.html</code>（2、<code>&lt;head&gt;</code>）· <code>src/App.tsx</code>（71-73）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>设为暗色后刷新，Performance 录屏第一帧背景即为暗色，无白色闪烁</li>
+        <li>清空 localStorage 后刷新为亮色，控制台无报错</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F6">
+    <div class="head"><span class="id">F6</span><h4>死字段、反向依赖与过期注释</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd>① <code>types.ts:8</code> 的 <code>pinned</code> 从未被写入，但 <code>Sidebar.tsx:39-42</code> 拿它参与排序；② <code>prompts.ts:20-21</code> 的 <code>ActionDef.mode/scope</code> 无人消费（<code>AIPanel.tsx:262-282</code> 固定提供三个写入按钮）；③ <code>prompts.ts:2</code> 为拿 <code>IconName</code> 反向依赖 <code>components/Icons</code>；④ <code>Editor.tsx:79</code> 有 <code>eslint-disable</code> 但仓库根本没有 eslint 配置。</dd>
+      <dt>影响</dt>
+      <dd>读代码会误判「已支持置顶」「按动作决定写入方式」；领域层依赖视图层，导致 <code>lib/*</code> 无法脱离 React 单测；过期注释误导后续维护者。</dd>
+      <dt>建议改法</dt>
+      <dd><code>pinned</code> 二选一（补右键置顶，或删除字段与排序分支）；<code>ActionDef</code> 只留 <code>key/label/desc/icon</code>，删 <code>mode/scope</code>；<code>IconName</code> 迁到 <code>lib/types.ts</code>（或新建 <code>lib/icons.ts</code>），<code>Icons.tsx</code> 仅 re-export 用于渲染；删掉 79 行注释（若随后接入 eslint 再按实际规则加）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/types.ts</code> · <code>src/lib/prompts.ts</code> · <code>src/components/Sidebar.tsx</code> · <code>src/components/Icons.tsx</code> · <code>src/components/Editor.tsx</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li><code>npx tsc --noEmit</code> 通过；<code>src/lib</code> 下不再出现 <code>from '../components/</code></li>
+        <li><code>grep -rn "pinned\|\.scope\b" src</code> 只剩预期位置（或为空）</li>
+        <li>侧栏排序行为与改造前一致（按 updatedAt 倒序）</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F7">
+    <div class="head"><span class="id">F7</span><h4>三个弹窗各写一份 Escape/遮罩逻辑，且拖选会误关</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>SettingsDialog.tsx:101-108</code>、<code>MaterialLibrary.tsx:44-51</code>、<code>TemplatePicker.tsx:12-19</code> 各有一份 <code>keydown</code> effect；三处遮罩关闭都用 <code>onMouseDown</code>（<code>125</code>、<code>118</code>、<code>24</code>），在弹窗内按下、拖到遮罩上松开也会触发关闭；无焦点陷阱、无 <code>aria-labelledby</code>、关闭后焦点不回到触发按钮。</dd>
+      <dt>影响</dt>
+      <dd>同一条交互规则要改三处；用户复制文字时容易误关，设置草稿丢失（<code>draft</code> 未保存即丢弃）。</dd>
+      <dt>建议改法</dt>
+      <dd>抽 <code>components/Modal.tsx</code>（props：<code>open/onClose/label/children/foot</code>），统一：Escape 关闭、只有 <code>mousedown</code> 与 <code>click</code> 都发生在遮罩自身时才关闭、Tab 焦点循环、打开时记录 <code>document.activeElement</code> 并在关闭后恢复、<code>aria-modal</code> + <code>aria-labelledby</code>。三个弹窗改为使用它。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/components/SettingsDialog.tsx</code> · <code>MaterialLibrary.tsx</code> · <code>TemplatePicker.tsx</code> · 新增 <code>src/components/Modal.tsx</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>三个弹窗 Escape 行为一致；在弹窗内选中文字拖到遮罩松开不会关闭</li>
+        <li>Tab 键只在弹窗内循环；关闭后焦点回到触发按钮</li>
+        <li>设置弹窗关闭再打开，<code>draft</code> 与已保存设置一致（现有 <code>92-99</code> 行为不退化）</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F8">
+    <div class="head"><span class="id">F8</span><h4>依赖不可复现：无锁文件、无 engines</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd>仓库没有 <code>package-lock.json</code>（<code>.gitignore</code> 只忽略 <code>node_modules/</code> 与 <code>dist/</code>），<code>package.json:12-22</code> 全部为 <code>^</code> 浮动范围，也没有 <code>engines</code>；<code>tsconfig.json</code> 的编译目标为 ES2020。</dd>
+      <dt>影响</dt>
+      <dd>不同机器 install 得到不同的 Vite/TS 补丁版本，构建产物与行为漂移；Node 16 用户会遇到全局 <code>fetch</code> 缺失/ESM 兼容问题却没有提示（Node ≥ 18 是硬性前提，见 <code>server.mjs:89</code>）。</dd>
+      <dt>建议改法</dt>
+      <dd>提交 <code>package-lock.json</code>；<code>package.json</code> 增加 <code>"engines": { "node": "&gt;=18" }</code>；可选加 <code>.nvmrc</code>。CI 一律 <code>npm ci</code>。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>package.json</code> · <code>package-lock.json</code>（新增）· <code>.gitignore</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>干净目录 <code>npm ci</code> 成功，且之后 <code>git status</code> 不出现 lock 变更</li>
+        <li><code>npm view</code> 无关：<code>node -e</code> 打印的版本低于 18 时 <code>npm install</code> 给出 engines 警告</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F9">
+    <div class="head"><span class="id">F9</span><h4>版本号在四处硬编码</h4>
+      <i class="tag g-l">收益 低</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>package.json:4</code>、<code>SettingsDialog.tsx:330</code>（「v1.0.0」）、<code>server.mjs:184</code>（<code>/api/health</code> 的 <code>version</code>）、<code>README.md:26</code>（发布包名）各写一份 1.0.0。</dd>
+      <dt>影响</dt>
+      <dd>发版漏改会导致界面版本与实际包不一致，排障时以 <code>/api/health</code> 判断版本会出错。</dd>
+      <dt>建议改法</dt>
+      <dd><code>vite.config.ts</code> 里 <code>define: { __APP_VERSION__: JSON.stringify(pkg.version) }</code> 注入前端（配 <code>src/vite-env.d.ts</code> 声明）；<code>server.mjs</code> 用 <code>createRequire(import.meta.url)('./package.json')</code> 读取。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>vite.config.ts</code> · <code>src/components/SettingsDialog.tsx</code> · <code>server.mjs</code> · <code>package.json</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>把 <code>package.json</code> 版本改为 1.0.1 后构建：设置弹窗与 <code>/api/health</code> 同时显示 1.0.1</li>
+        <li><code>grep -rn "1\.0\.0" src server.mjs</code> 无硬编码结果</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="F10">
+    <div class="head"><span class="id">F10</span><h4>静态服务缺缓存语义与协议细节</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>server.mjs:174</code> 只设置 <code>Content-Type</code>，无 <code>Cache-Control</code>/<code>ETag</code>，带 hash 的 <code>assets/*</code> 与 <code>index.html</code> 同策略；<code>191-192</code> 的 405 没有 <code>Allow</code> 头。</dd>
+      <dt>影响</dt>
+      <dd>每次刷新重新下载 193 kB JS（本地影响小，但发布包/弱网下体感明显）；不符合 HTTP 语义，反向代理/CDN 无法正确缓存。</dd>
+      <dt>建议改法</dt>
+      <dd><code>/assets/</code> 与文件名含 hash 的资源：<code>Cache-Control: public, max-age=31536000, immutable</code>；<code>index.html</code>：<code>no-cache</code>；405 增加 <code>Allow: GET, HEAD, POST</code>。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>server.mjs</code>（151-193）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li><code>curl -sI http://localhost:5178/assets/index-*.js</code> 含 <code>immutable</code></li>
+        <li><code>curl -sI http://localhost:5178/</code> 含 <code>no-cache</code></li>
+        <li>浏览器刷新时 <code>assets</code> 显示「(disk cache)」</li>
+      </ul></dd>
+    </dl>
+  </div>
+</div>
+
+<!-- ---------- 批次二 ---------- -->
+<div class="batch">
+  <div class="batch-head"><h3>第二批 · 编辑语义与安全（正确性）</h3><span class="note">触及正文写入路径，必须先有回归手段（建议与 E1 并行）</span></div>
+
+  <div class="item" id="S1">
+    <div class="head"><span class="id">S1</span><h4>长选区被裁剪后仍整体替换 → 静默丢字</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-m">风险 中</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>AIPanel.tsx:70-76</code> 把发送内容裁到 8000 字（续写只取尾部 4000），但界面仍允许「替换选中」（<code>265</code>）；<code>Editor.tsx:62-64</code> 用<em>完整选区</em>做替换。</dd>
+      <dt>影响</dt>
+      <dd>选中 1 万字点「润色 → 替换选中」：模型只看到前 8000 字，返回结果却替换整个选区，后 2000 字被永久删除，且 500ms 后自动保存覆盖（与 F3 叠加后不可恢复）。这是本仓库最高危的数据丢失路径。</dd>
+      <dt>建议改法</dt>
+      <dd>把「发送片段区间」与「替换区间」绑定：<code>run()</code> 记录实际发送的 <code>{start,end}</code>（裁剪后即 <code>[selStart, selStart+8000]</code>），<code>EditRequest</code> 携带该区间；裁剪发生时禁用「替换选中」并提示「内容已截断，建议分段处理」；长期做法是按段落分块串行处理（每块独立替换，块间不重叠）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/components/AIPanel.tsx</code>（68-76、262-282）· <code>src/components/Editor.tsx</code>（44-80）· <code>src/lib/types.ts</code>（31-35）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>构造 1.2 万字文档全选后润色：替换后总字数不少于原文（或按钮禁用并给出截断提示），不再出现尾部内容消失</li>
+        <li>未触发裁剪（选区 &lt; 8000 字）时，替换范围与原选区完全一致</li>
+        <li>若实现分块：每块替换后 <code>content.length</code> 变化量与块差值一致，无重叠写入</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="S2">
+    <div class="head"><span class="id">S2</span><h4>EditRequest 无文档归属：无文档时丢内容、有文档时可能写错</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-m">风险 中</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>types.ts:31-35</code> 的 <code>EditRequest</code> 只有 <code>id/text/mode</code>；<code>Editor.tsx:46-49</code> 在判断「有没有 textarea」之前就把 <code>appliedId</code> 置位，随后 <code>82-103</code> 因无文档直接渲染 hero；<code>App.tsx:269-273</code> 仍 Toast「已把…写入文末」。</dd>
+      <dt>影响</dt>
+      <dd>没有打开的文档时，选材库「插入文档」静默丢内容并谎报成功；生成结果在切换文档后应用时，无法判断该写到哪篇。</dd>
+      <dt>建议改法</dt>
+      <dd><code>EditRequest</code> 增加 <code>docId: string</code>（S1 再加 <code>range</code>）；Editor 只在 <code>doc?.id === editRequest.docId</code> 时应用，否则丢弃并回调失败原因；<code>pushEdit</code> 前若 <code>activeDoc</code> 为空，先 <code>createDoc()</code> 并把新 id 带进指令；把 <code>appliedId</code> 置位挪到「确认可应用」之后。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/types.ts</code> · <code>src/App.tsx</code>（60-63、126-142、269-273）· <code>src/components/Editor.tsx</code>（44-80）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>在无文档状态点选材「插入文档」：自动新建文档并写入，Toast 与实际一致</li>
+        <li>生成过程中切换文档再点写入：拒绝并提示「结果属于另一篇文档」，目标文档内容不变</li>
+        <li>同一 <code>EditRequest</code> 重复触发不会重复插入（现有 <code>appliedId</code> 语义保持）</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="S3">
+    <div class="head"><span class="id">S3</span><h4>AI 结果跨文档串台</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-m">风险 中</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>AIPanel.tsx:29</code> 的 <code>result</code> 是组件本地 state，只在 <code>run()</code> 开始时清空（<code>82-83</code>）；<code>App.tsx:218-223</code> 切换文档只重置 <code>selection</code> 与 <code>editRequest</code>；抽屉常驻挂载（<code>App.tsx:247</code>），state 不会随文档重置。</dd>
+      <dt>影响</dt>
+      <dd>在 A 文档生成结果 → 切到 B → 点「追加末尾」，A 的文本被写进 B（与 S2 同源，但即使修了 S2 的 docId 校验，UI 仍会展示过期结果误导用户）。</dd>
+      <dt>建议改法</dt>
+      <dd><code>result</code> 改为 <code>{ text: string; docId: string } | null</code>；渲染与写入按钮按 <code>doc.id</code> 过滤，不匹配时显示「该结果属于另一篇文档」；切换文档时清空或折叠。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/components/AIPanel.tsx</code>（29、82-83、221-282）· <code>src/App.tsx</code>（218-223）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>A 生成后切到 B：AI 面板不再显示 A 的结果，三个写入按钮不可用</li>
+        <li>切回 A：结果按既定策略显示（若保留），且写入 A 正常</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="S4">
+    <div class="head"><span class="id">S4</span><h4>选区双通道 + 快捷键与工具栏行为分叉</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-m">风险 中</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd>App 持有 <code>selection</code>（35、65-69），Editor 只在 <code>document.activeElement === el</code> 时用 <code>selectionchange</code> 上报（<code>Editor.tsx:34-42</code>），失焦即不同步；AIPanel 用 App 的区间取文本（<code>AIPanel.tsx:68-70</code>），Editor 应用时又重读 DOM 选区（<code>Editor.tsx:51-53</code>）。此外 Ctrl+B 走 <code>App.tsx:108-113</code> 伪造 <code>EditRequest</code>（无选区时插入 <code>****</code>），与工具栏 <code>wrap()</code>（<code>Editor.tsx:105-119</code>，空选区插入「文字」）不一致。</dd>
+      <dt>影响</dt>
+      <dd>点击 AI 面板导致 textarea 失焦后，两个选区来源可能不一致，替换/插入位置偏移；两个加粗入口产生不同结果，容易留下空标记。</dd>
+      <dt>建议改法</dt>
+      <dd>确立「文档内偏移区间」为唯一真源：Editor 维护 <code>selStart/selEnd</code>，在 <code>onSelect/onKeyUp/onClick/selectionchange</code> 统一上报（去掉 <code>activeElement</code> 限制，改为在文档切换时显式重置）；写入时使用 <code>EditRequest.range</code> 而不是重读 DOM；Ctrl+B 改为触发同一个 <code>wrap</code> 命令（把 <code>wrap</code> 提升为 App 可调用的命令或让 Editor 自己监听该快捷键）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/App.tsx</code>（35、65-69、96-118）· <code>src/components/Editor.tsx</code>（34-42、44-80、105-119）· <code>src/components/AIPanel.tsx</code>（68-70）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>选中一段 → 点击 AI 面板按钮（textarea 失焦）→「替换选中」替换的仍是原选区，光标停在替换文本末尾</li>
+        <li>Ctrl+B 与工具栏 B：有选区时都包裹；空选区时行为一致且不产生空标记</li>
+        <li>切换文档后选区归零，AI 面板显示「全文」而非上次的「选中 N 字」</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="S5">
+    <div class="head"><span class="id">S5</span><h4>请求无超时、无空闲检测、关面板不中止</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-l">风险 低</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>ai.ts:78</code> 的 <code>fetch</code> 只接外部 signal，无超时；<code>96-130</code> 的读流循环无空闲超时；<code>testConnection</code>（135-155）无超时、无取消；关闭 AI 抽屉只切 class（<code>App.tsx:247</code>）不 abort；<code>MaterialLibrary.tsx:75-113</code> 生成中关闭弹窗不 abort 且没有停止按钮；<code>server.mjs:89</code> 上游 <code>fetch</code> 也无超时。</dd>
+      <dt>影响</dt>
+      <dd>上游不回包时界面永久 loading（「测试连接」按钮永久禁用）；关闭面板后请求仍在跑，继续消耗 token/额度。</dd>
+      <dt>建议改法</dt>
+      <dd><code>AbortSignal.timeout(60_000)</code> 与业务 signal 用 <code>AbortSignal.any</code>（或手写合并）组合；读流加 30s 空闲判定；AIPanel/MaterialLibrary 在 <code>open</code> 变 false 与卸载时 abort；<code>testConnection</code> 15s 超时并允许取消；server 侧 60s 超时返回 504 且文案指明上游。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/ai.ts</code>（66-133、135-155）· <code>src/components/AIPanel.tsx</code>（50-55、88-124）· <code>src/components/MaterialLibrary.tsx</code>（75-113）· <code>src/App.tsx</code>（247-261）· <code>server.mjs</code>（80-104）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>Base URL 指向不可达地址（如 <code>http://10.255.255.1/v1</code>）：「测试连接」15s 内报超时且按钮恢复可点；AI 生成 60s 内报超时</li>
+        <li>生成中关闭 AI 抽屉：Network 面板显示 <code>canceled</code>，且不再有新 token 写入</li>
+        <li>选材库生成中可直接停止（新增按钮）或关闭即停</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="S6">
+    <div class="head"><span class="id">S6</span><h4>预览渲染的链接协议未过滤（存储型 XSS）+ 缺安全响应头</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>text.ts:53-59</code> 先 <code>escapeHtml</code> 文本，但把 <code>[x](url)</code> 的 <code>url</code> 原样拼进 <code>href</code>；<code>Editor.tsx:221-224</code> 用 <code>dangerouslySetInnerHTML</code> 渲染；<code>storage.ts:119-131</code> 导入备份不校验正文语义；API Key 明文在 localStorage（<code>storage.ts:8-19</code>）。</dd>
+      <dt>影响</dt>
+      <dd>导入他人的备份、或粘贴含 <code>[x](javascript:...)</code> 的文本后，切换到分屏预览点一下即可执行脚本，读取并外发 API Key。</dd>
+      <dt>建议改法</dt>
+      <dd>链接白名单：仅 <code>http/https/mailto</code> 与站内相对路径，其余退化为纯文本；保留 <code>rel="noopener noreferrer"</code>；<code>server.mjs</code> 增加 <code>X-Content-Type-Options: nosniff</code>、<code>Referrer-Policy</code> 与 CSP（<code>default-src 'self'</code>；注意直连模式下需放宽 <code>connect-src</code>，或仅在 <code>useProxy</code> 时下发严格 CSP）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/text.ts</code>（45-60）· <code>src/components/Editor.tsx</code>（221-224）· <code>server.mjs</code>（126-175）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>正文写入 <code>[x](javascript:alert(1))</code>，切到分屏预览后该项为不可点文本，无弹窗</li>
+        <li>导入含恶意链接的备份，点击预览中的链接不会执行脚本；<code>http(s)</code> 链接仍可正常打开</li>
+        <li>响应头包含 <code>nosniff</code> 与 CSP，且直连模式（<code>useProxy=false</code>）下 AI 请求不被 CSP 拦截</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="S7">
+    <div class="head"><span class="id">S7</span><h4>读取与导入无 schema 校验</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>storage.ts:21-29</code> 的 <code>read</code> 直接用 <code>as T</code> 断言；<code>84-87</code> 浅合并默认设置；<code>materials.ts:379-391</code> 同理；<code>importData</code>（123-130）只校验 <code>id</code> 类型，<code>updatedAt</code> 可能是 <code>NaN</code>（影响 <code>Sidebar.tsx:39-42</code> 排序）。</dd>
+      <dt>影响</dt>
+      <dd>旧版本/手改/异机数据会带着非法值进入运行时：<code>temperature</code> 为字符串会让上游返回 400，<code>theme</code> 非法会让样式失效，且坏数据会被再次写回存储固化。</dd>
+      <dt>建议改法</dt>
+      <dd>新增 <code>normalizeSettings(raw)</code>（数值 clamp、枚举白名单、URL 形态）与 <code>normalizeDoc(raw)</code>；导入时统计并提示「跳过 N 条无效记录」；在存储对象里加 <code>schemaVersion</code>，为后续迁移留入口（与 P5 一起做）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/storage.ts</code> · <code>src/lib/materials.ts</code>（379-400）· <code>src/lib/types.ts</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>把 localStorage 中 <code>temperature</code> 改为 <code>"hot"</code>、<code>theme</code> 改为 <code>"blue"</code> 后刷新：自动回落默认值，控制台无异常，界面正常</li>
+        <li>导入含 2 条坏记录 + 3 条正常记录的备份：提示跳过 2 条，正常 3 条入库且可编辑</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="S8">
+    <div class="head"><span class="id">S8</span><h4>服务暴露面：默认全网卡 + 代理无来源校验</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-m">风险 中</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>server.mjs:195</code> 的 <code>server.listen(PORT)</code> 未指定 host，默认绑定所有网卡；<code>59-79</code> 的 <code>/api/chat</code> 接受客户端传入的任意 <code>baseUrl</code> 与 <code>apiKey</code>，无 Origin 校验、无鉴权、无速率限制。</dd>
+      <dt>影响</dt>
+      <dd>同一局域网内他人可把本机当作中继（自带 key 但占用你的网络与进程），也可借任意 <code>baseUrl</code> 探测内网地址（SSRF 面）。对「纯本地运行」的定位来说，默认姿态偏开放。</dd>
+      <dt>建议改法</dt>
+      <dd>默认 <code>HOST=127.0.0.1</code>，需要局域网/演示时显式设置并在 README 说明；<code>/api/chat</code> 校验 <code>Origin</code> 与 <code>Host</code> 为同源；限制 <code>baseUrl</code> 协议为 http/https，可选私网白名单；可选 <code>DAVINCI_TOKEN</code> 简单校验。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>server.mjs</code>（50-104、178-202）· <code>README.md</code>（快速开始/隐私章节）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>直接 <code>npm start</code> 后 <code>ss -ltnp</code> 显示绑定 <code>127.0.0.1:5178</code>，另一台机器无法访问</li>
+        <li>带 <code>Origin: http://evil.com</code> 的 <code>POST /api/chat</code> 返回 403</li>
+        <li>本地正常使用（含 <code>npm run dev</code> 经 Vite 代理）不受影响</li>
+      </ul></dd>
+    </dl>
+  </div>
+</div>
+
+<!-- ---------- 批次三 ---------- -->
+<div class="batch">
+  <div class="batch-head"><h3>第三批 · 性能与结构</h3><span class="note">依赖第二批的编辑模型（docId + range）稳定后再动状态拆分</span></div>
+
+  <div class="item" id="P1">
+    <div class="head"><span class="id">P1</span><h4>所有正文装在单个 docs 数组，每次按键触发全量派生计算</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-m">风险 中</i><i class="tag w-l">工作量 L</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>App.tsx:32</code> 的 <code>docs</code> 同时承载元数据与正文；<code>120-124</code> 每次按键 <code>map</code> 全部文档生成新数组；<code>Sidebar.tsx:29-48</code> 的 <code>useMemo</code> 依赖 <code>docs</code>，导致每次按键重算每篇的 <code>countChars</code>（正则全文扫描）与 <code>firstLine</code>（<code>141-146</code>）以及全库总字数（<code>45-48</code>）；<code>Editor.tsx:221-224</code> 分屏预览每次渲染整篇 <code>renderMarkdown</code>；<code>231</code> 每次 <code>split('\n')</code>。</dd>
+      <dt>影响</dt>
+      <dd>输入延迟与「全库总字数」线性相关，与当前文档大小无关；20 篇长文后打字出现可感知卡顿，分屏预览尤其明显。</dd>
+      <dt>建议改法</dt>
+      <dd><code>docs</code> 只保留元数据（<code>id/title/createdAt/updatedAt/template</code>），正文放 <code>contents: Record&lt;string, string&gt;</code>（或只缓存 active 正文 + 懒加载）；Sidebar 的每项派生值按 <code>(id, updatedAt)</code> 记忆，避免列表重排时全量重算；预览用 <code>useMemo(content)</code> 记忆。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/App.tsx</code>（32-52、120-124）· <code>src/components/Sidebar.tsx</code>（29-48、141-146）· <code>src/components/Editor.tsx</code>（133、221-231）· <code>src/lib/storage.ts</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>构造 20 篇 × 2 万字文档，连续输入 10 个字符：Performance 面板中 <code>countChars</code> 累计 &lt; 5ms，无 &gt; 50ms 长任务</li>
+        <li>分屏预览下输入流畅（帧间隔 &lt; 16ms 的比例 &gt; 90%）</li>
+        <li>功能回归：搜索、排序、字数、自动保存、导入导出全部与改造前一致</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="P2">
+    <div class="head"><span class="id">P2</span><h4>流式输出逐 token 提交渲染</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>AIPanel.tsx:105-108</code> 每个 delta 一次 <code>setResult</code>，一次渲染整块面板并重算 <code>countChars(result)</code>（<code>225</code>）；<code>MaterialLibrary.tsx:96-98</code> 每个 chunk 一次 <code>setStreamLen</code>，触发 29+ 卡片列表重渲染。</dd>
+      <dt>影响</dt>
+      <dd>长文本生成时 CPU 占用与掉帧明显，笔记本耗电；生成 3000 字时渲染次数可达数千次。</dd>
+      <dt>建议改法</dt>
+      <dd>用 <code>useRef</code> 累积原文，<code>requestAnimationFrame</code> 或 50ms 节流提交到 state；字数统计基于节流后的值（或增量累加）；选材库的进度提示改为节流 200ms 的轻量节点。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/components/AIPanel.tsx</code>（100-110、221-260）· <code>src/components/MaterialLibrary.tsx</code>（75-113、126-129）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>生成 3000 字时 React Profiler 显示 AIPanel 渲染 ≤ 20 次/秒</li>
+        <li>生成过程中滚动卡片列表不掉帧；最终文本与未节流前完全一致（逐字核对首尾各 100 字）</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="P3">
+    <div class="head"><span class="id">P3</span><h4>流式编排有三份副本，SSE 解析无独立测试点</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-m">风险 中</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>ai.ts</code>（请求构造 + SSE 解析 + 错误映射）、<code>AIPanel.tsx:57-124</code>（loading/thinking/runningKey/error/abort）、<code>MaterialLibrary.tsx:75-113</code>（buffer/streamLen/toast）各实现一份；SSE 解析写在 <code>ai.ts:96-130</code> 的循环里，无法单独测试。</dd>
+      <dt>影响</dt>
+      <dd>中止/错误行为三处不一致（例如选材库没有「已停止」文案）；解析边界（多行 <code>data:</code>、CRLF、错误帧、缺失 <code>[DONE]</code>）无法回归。</dd>
+      <dt>建议改法</dt>
+      <dd>抽出 <code>lib/sse.ts</code>：纯函数 <code>createSseParser(onEvent)</code> 处理缓冲与行解析；<code>lib/stream.ts</code> 暴露 <code>runStream({settings,messages,signal,onDelta,onReasoning})</code> 统一错误映射；React 侧 <code>useStreamTask()</code> 收敛 loading/error/abort。先抽解析器 + 单测，再替换两处调用。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/ai.ts</code> · <code>src/components/AIPanel.tsx</code> · <code>src/components/MaterialLibrary.tsx</code> · 新增 <code>src/lib/sse.ts</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>用录制的上游响应（含 CRLF、心跳注释行、<code>reasoning_content</code>、错误帧、无 <code>[DONE]</code>）对解析器做单测，全部通过</li>
+        <li>两个面板的错误文案、停止行为、loading 状态一致</li>
+        <li>请求体（url/headers/body 字段）与改造前逐字段一致（可用快照测试比对）</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="P4">
+    <div class="head"><span class="id">P4</span><h4>静态服务用同步 IO 且无压缩</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>server.mjs:161-175</code> 用 <code>existsSync</code> + <code>statSync</code> + <code>createReadStream</code>，两次存在性判断之间存在 TOCTOU；<code>createReadStream</code> 没有 error 监听；无 gzip/brotli。</dd>
+      <dt>影响</dt>
+      <dd>并发请求时事件循环被同步 IO 阻塞（本地影响小，但与「单进程 Node 服务」的定位不符）；文件在判断与读取之间被替换/删除会抛未捕获错误导致进程退出（与 F1 同类）。</dd>
+      <dt>建议改法</dt>
+      <dd>改为 <code>await fs.promises.stat</code> 单次判定 + <code>createReadStream().on('error', ...)</code>；可选对 <code>text/*</code>/<code>application/javascript</code> 做 gzip（预压缩 <code>.gz</code> 更简单，构建后由 <code>vite-plugin-compression</code> 生成或手写脚本）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>server.mjs</code>（151-176）· <code>vite.config.ts</code>（若启用预压缩）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>请求 <code>/assets/*</code> 期间删除该文件：返回 404/500 且服务存活</li>
+        <li>带 <code>Accept-Encoding: gzip</code> 的请求返回 <code>Content-Encoding: gzip</code>（若启用），未启用时明确不做承诺</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="P5">
+    <div class="head"><span class="id">P5</span><h4>存储按整包写入，配额与写入成本都随文档量放大</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-m">风险 中</i><i class="tag w-l">工作量 L</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>storage.ts:80-82</code> 每次保存 <code>JSON.stringify(整个 docs 数组)</code> 写入单键；<code>31-37</code> 失败被吞（见 F3）；无容量预估与提示。</dd>
+      <dt>影响</dt>
+      <dd>文档越多，每次按键的序列化成本越高，越早撞上 localStorage ~5MB 上限；一旦撞上限且用户不知情，就会持续丢写（与 F3 叠加成数据事故）。</dd>
+      <dt>建议改法</dt>
+      <dd>按文档分键：<code>davinci.doc.&lt;id&gt;</code> + <code>davinci.docs.index</code>（元数据数组）+ <code>davinci.schemaVersion</code>；首次启动做 v1→v2 迁移（读旧键、拆写、成功后写版本号，旧键保留一个版本周期再清）；保存时只写变更文档；对总占用做估算并在设置页显示「已用 X / 约 5MB」。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/storage.ts</code> · <code>src/App.tsx</code>（75-82、288-297）· <code>src/components/SettingsDialog.tsx</code>（286-308）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>已有 v1 数据升级后：文档数量、顺序、内容、活动文档完全一致（逐篇比对）</li>
+        <li>编辑 A 文档时，localStorage 中只有 <code>davinci.doc.A</code> 与索引被写入（用 DevTools 观察写入）</li>
+        <li>设置页显示占用估算；接近上限时提示导出备份</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="P6">
+    <div class="head"><span class="id">P6</span><h4>请求构造与默认值在前后端各有一份</h4>
+      <i class="tag g-l">收益 低</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd>裁剪阈值硬编码在组件（<code>AIPanel.tsx:70-76</code> 的 8000/4000）；<code>tokenParam</code> 映射在 <code>ai.ts:45-51</code> 与 <code>server.mjs:83-85</code> 各一份；默认 <code>baseUrl/model/tokenParam</code> 同时存在于 <code>storage.ts:8-19</code>、<code>server.mjs:60-67</code>、<code>SettingsDialog.tsx:18-73</code>。</dd>
+      <dt>影响</dt>
+      <dd>改默认模型或加一个供应商要改 3 处，容易不一致（例如前端默认 <code>max_completion_tokens</code>、服务端兜底 <code>max_tokens</code> 时行为差异）。</dd>
+      <dt>建议改法</dt>
+      <dd>新建 <code>lib/aiConfig.ts</code> 导出 <code>DEFAULTS</code>、<code>TOKEN_PARAM</code>、<code>CLIP_LIMITS</code>；server 侧只保留最小兜底（缺字段才填），不重复业务默认；预设列表也从同一文件派生。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/lib/ai.ts</code> · <code>src/lib/storage.ts</code> · <code>src/components/AIPanel.tsx</code> · <code>src/components/SettingsDialog.tsx</code> · <code>server.mjs</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li><code>grep -rn "max_completion_tokens" src server.mjs</code> 仅出现在配置来源文件</li>
+        <li>修改 <code>CLIP_LIMITS</code> 一处后，AI 面板行为随之改变，无需改组件</li>
+      </ul></dd>
+    </dl>
+  </div>
+</div>
+
+<!-- ---------- 批次四 ---------- -->
+<div class="batch">
+  <div class="batch-head"><h3>第四批 · 工程基建与体验补齐</h3><span class="note">E1/E2/E3 越早开始越好，可为前两批提供回归保护</span></div>
+
+  <div class="item" id="E1">
+    <div class="head"><span class="id">E1</span><h4>零测试：把纯逻辑先锁住</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-l">风险 低</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd>仓库无任何测试文件、无测试脚本（<code>package.json:7-11</code> 只有 dev/build/start）。风险最高的三块纯逻辑——Markdown 渲染、存储读写/导入、SSE 解析——完全没有回归防线。</dd>
+      <dt>影响</dt>
+      <dd>第二、三批改动都落在这些纯函数上，任何一次修改只能靠手点验证，回归成本高。</dd>
+      <dt>建议改法</dt>
+      <dd>引入 vitest（与 Vite 同栈、零额外构建配置）：覆盖 <code>text.ts</code>（countChars/firstLine/renderMarkdown 边界与链接白名单）、<code>storage.ts</code>（缺字段、坏 JSON、配额异常、导入导出往返）、<code>lib/sse.ts</code>（P3 抽出后）、<code>materials.ts</code>（parseMaterials 脏数据）。加 <code>npm test</code> / <code>npm run test:watch</code>。可选为 App 的关键交互补 2 条 jsdom 测试（无文档插入、跨文档写入）。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>package.json</code> · <code>vite.config.ts</code>（test 配置）· 新增 <code>src/lib/*.test.ts</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li><code>npm test</code> 通过，覆盖 <code>text/storage/materials</code> 至少各 5 个用例</li>
+        <li>故意改坏 <code>countChars</code> 或链接过滤时测试失败（能起到防护作用）</li>
+        <li>CI 中执行同样的命令（见 E3）</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="E2">
+    <div class="head"><span class="id">E2</span><h4>无 lint / 无格式化约定</h4>
+      <i class="tag g-m">收益 中</i><i class="tag r-m">风险 中</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd>仓库无 eslint/prettier 配置；<code>Editor.tsx:79</code> 的 <code>eslint-disable</code> 注释成了历史遗留；<code>tsconfig</code> 已开 <code>noUnusedLocals</code>，但 hooks 依赖、<code>dangerouslySetInnerHTML</code> 等问题无规则拦截。</dd>
+      <dt>影响</dt>
+      <dd>依赖数组缺失/多余（如 <code>App.tsx:96-118</code>）只能靠人工发现；风格统一靠运气。</dd>
+      <dt>建议改法</dt>
+      <dd>加 <code>eslint</code> + <code>typescript-eslint</code> + <code>eslint-plugin-react-hooks</code> + <code>prettier</code>；首轮以 <strong>warn</strong> 起步（只让 <code>react-hooks/rules-of-hooks</code>、<code>no-unused-vars</code> 为 error），<code>npm run lint</code> 接入 CI；格式化一次性提交独立 commit，避免与逻辑改动混在一起。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>package.json</code> · 新增 <code>.eslintrc.cjs</code>/<code>eslint.config.js</code>、<code>.prettierrc</code>、<code>.prettierignore</code>（SSR 无关）</dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li><code>npm run lint</code> 退出码 0（warn 数可见），error 数为 0</li>
+        <li>格式化 commit 后 <code>npx tsc --noEmit</code> 与 <code>npm run build</code> 仍通过、产物体积变化 &lt; 1%</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="E3">
+    <div class="head"><span class="id">E3</span><h4>无 CI：构建与启动没有任何自动校验</h4>
+      <i class="tag g-h">收益 高</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd>仓库无 <code>.github/workflows</code>，PR 只能靠人工 <code>npm run build</code> 验证。</dd>
+      <dt>影响</dt>
+      <dd>前面所有改造都缺少「合并前必过」的门槛，容易出现 tsc 通过但启动失败、或锁文件漂移。</dd>
+      <dt>建议改法</dt>
+      <dd>单工作流三段：<code>npm ci</code> → <code>npm run build</code> → <code>npm test</code>（+ <code>npm run lint</code>）；矩阵 Node 18/20/22；再追加一个「启动探针」步骤：后台 <code>npm start</code>，<code>curl /api/health</code> 与 <code>curl /%E4</code> 断言不崩（把 F1 变成可持续的回归）。</dd>
+      <dt>涉及文件</dt>
+      <dd>新增 <code>.github/workflows/ci.yml</code> · <code>package.json</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>PR 上三个 job 全绿；故意引入类型错误时 CI 红</li>
+        <li>启动探针在 F1 修好前红、修好后绿（可作为改造证据）</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="E4">
+    <div class="head"><span class="id">E4</span><h4>启动脚本只面向 Windows，Linux/macOS 需手敲命令</h4>
+      <i class="tag g-l">收益 低</i><i class="tag r-l">风险 低</i><i class="tag w-s">工作量 S</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd><code>start.cmd</code>（31 行）只用 cmd 语法；README「方式二」要求手动 <code>npm install &amp;&amp; npm run build &amp;&amp; npm start</code>；<code>start.cmd:12</code> 以 <code>dist\index.html</code> 是否存在作为「是否需要构建」的判据，改了源码但 dist 已存在时不会重建。</dd>
+      <dt>影响</dt>
+      <dd>非 Windows 用户体验断裂；本地开发改了代码但看到旧构建（易误判为「改动没生效」）。</dd>
+      <dt>建议改法</dt>
+      <dd>补 <code>start.sh</code>（同样逻辑，<code>#!/usr/bin/env bash</code> + <code>set -e</code>）；<code>start.cmd</code> 增加「源码比 dist 新则重建」判断（比较 <code>src</code> 与 <code>dist</code> 的修改时间，或用 <code>npm run build</code> 前的 hash 标记文件）；README 增加三平台并列说明。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>start.cmd</code> · 新增 <code>start.sh</code> · <code>README.md</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>macOS/Linux 执行 <code>./start.sh</code> 完成安装+构建+启动并打印地址</li>
+        <li>修改 <code>src</code> 后运行 <code>start.cmd</code>/<code>start.sh</code> 会自动重建（浏览器看到新文案）</li>
+      </ul></dd>
+    </dl>
+  </div>
+
+  <div class="item" id="E5">
+    <div class="head"><span class="id">E5</span><h4>体验与无障碍收口</h4>
+      <i class="tag g-l">收益 中</i><i class="tag r-l">风险 低</i><i class="tag w-m">工作量 M</i></div>
+    <dl class="fields">
+      <dt>问题</dt>
+      <dd>① 删除文档与清空数据用原生 <code>confirm</code>（<code>App.tsx:147</code>、<code>SettingsDialog.tsx:300</code>），删除不可撤销；② 无 <code>:focus-visible</code> 样式、无 <code>prefers-reduced-motion</code>、弹窗无焦点陷阱（见 F7）；③ <code>formatTime</code>（<code>text.ts:23-33</code>）不会自动刷新，「刚刚」会长期停留；④ 字数口径不一致：<code>Editor.tsx:146</code> 用 <code>countChars</code>（中英混合按词）、<code>229</code> 用 <code>content.length</code>（字符），并排显示会互相矛盾；⑤ 每次按键 <code>updateDoc</code> 刷新 <code>updatedAt</code>，侧栏按 <code>updatedAt</code> 排序（<code>Sidebar.tsx:39-42</code>），正在编辑的文档会瞬间跳到顶部，列表跳动。</dd>
+      <dt>影响</dt>
+      <dd>误删无法挽回；键盘用户看不到焦点；字数统计自相矛盾；编辑时列表抖动让人分心。</dd>
+      <dt>建议改法</dt>
+      <dd>删除改为软删除 + Toast「已删除，撤销」（保留 5s 或一个 <code>deletedAt</code> 回收站）；统一字样为「字符」或「字」并复用同一函数；侧栏排序只在离开文档/节流 1s 后更新；补 <code>:focus-visible</code> 与 <code>@media (prefers-reduced-motion: reduce)</code>；<code>formatTime</code> 用 60s 定时器或 <code>visibilitychange</code> 触发重渲染。</dd>
+      <dt>涉及文件</dt>
+      <dd><code>src/App.tsx</code>（144-152、298-303）· <code>src/components/Editor.tsx</code>（145-149、228-232）· <code>src/components/Sidebar.tsx</code>（39-48、142-146）· <code>src/lib/text.ts</code>（23-33）· <code>src/styles.css</code></dd>
+      <dt>验收标准</dt>
+      <dd><ul>
+        <li>删除后 5s 内可点「撤销」恢复，内容与删除前一致</li>
+        <li>纯键盘可完成「新建 → 写入 → 调 AI → 保存」全流程，焦点始终可见</li>
+        <li>编辑一篇旧文档时，侧栏列表不因每次按键而跳动；页头页脚字数口径一致</li>
+      </ul></dd>
+    </dl>
+  </div>
+</div>
+
+<!-- ================= 路线 ================= -->
+<h2 id="roadmap">五、改造路线与每阶段验证方式</h2>
+
+<p>原则：<strong>每阶段一个 PR、可独立回滚</strong>；先补「不出事」的能力，再改「写得对不对」，最后才是「跑得快不快」与「工程化」。</p>
+
+<table>
+  <thead><tr><th>阶段</th><th>目标</th><th>包含项</th><th>退出条件（可观测）</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>阶段 0</strong><br><small>基线固化，不改代码</small></td>
+      <td>把当前构建/启动/体积/已知缺陷固定成回归基准</td>
+      <td>本报告 + F8 的锁文件 + E3 的 CI 骨架（探针先红）</td>
+      <td><code>npm ci</code>/<code>tsc</code>/<code>build</code> 全绿；CI 中「畸形 URL」探针为红（证明缺陷被记录）</td>
+    </tr>
+    <tr>
+      <td><strong>阶段 1</strong><br><small>边界与健壮性</small></td>
+      <td>服务不崩、保存可信、清空彻底、AI 可中止</td>
+      <td>F1 · F2 · F3 · F4 · S5 · S6（链接白名单部分）</td>
+      <td>畸形 URL 返回 400 且进程存活；写满配额时显示「保存失败」；关窗不丢字；AI 请求可超时/可取消</td>
+    </tr>
+    <tr>
+      <td><strong>阶段 2</strong><br><small>编辑语义一致</small></td>
+      <td>写入位置与写入归属都确定、不丢字</td>
+      <td>S2（docId）→ S3 → S1（range + 裁剪约束）→ S4（选区唯一真源）</td>
+      <td>长选区替换不丢字；无文档插入自动建文档；跨文档写入被拒；失焦后替换位置正确</td>
+    </tr>
+    <tr>
+      <td><strong>阶段 3</strong><br><small>性能与结构</small></td>
+      <td>输入/流式性能与文档总量解耦</td>
+      <td>P1 · P5（一起做，含迁移）· P2 · P3 · P4 · P6</td>
+      <td>20 篇 × 2 万字下无长任务；流式渲染 ≤ 20 次/秒；分键存储迁移后数据零差异</td>
+    </tr>
+    <tr>
+      <td><strong>阶段 4</strong><br><small>工程与体验</small></td>
+      <td>质量门槛与细节收口</td>
+      <td>E1 · E2 · E3（收绿）· E4 · E5 · F5 · F7 · F9 · F10 · S7 · S8</td>
+      <td><code>npm test</code> + <code>npm run lint</code> + CI 全绿；暗色刷新无闪；三平台可一键启动</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><small>依赖关系：E1（测试骨架）建议与阶段 1 并行启动，为阶段 2 的编辑语义改造提供回归保护；S1 依赖 S2 的 <code>docId</code> 与新增的 <code>range</code>，S4 依赖 S1 的区间模型；P1 与 P5 必须同一 PR（状态结构与存储布局同时改），否则会出现「拆了状态但还在整包写」的半成品。</small></p>
+
+<h3>每阶段统一的验证清单</h3>
+
+<h4>1) 构建验证（每次提交、每次 PR）</h4>
+<pre><code># 干净安装（阶段 0 之后必须用 npm ci）
+rm -rf node_modules &amp;&amp; npm ci
+
+# 类型 + 构建
+npx tsc --noEmit
+npm run build
+
+# 与基线对比（基线：js 193.69 kB / gzip 71.69 kB；css 26.39 kB / gzip 5.83 kB）
+ls -l dist/assets
+</code></pre>
+
+<h4>2) 启动验证（生产模式，5178）</h4>
+<pre><code>PORT=5178 npm start &amp;
+sleep 1
+
+curl -s http://localhost:5178/api/health                     # {"ok":true,...}
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:5178/            # 200
+curl -sI http://localhost:5178/ | head -3                     # 阶段 1 后应含 no-cache
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:5178/assets/xxx.js   # 200/404 均不崩
+
+# 阶段 1 起的回归探针（当前会失败，属预期）
+curl -s -o /dev/null -w "%{http_code}\n" --path-as-is http://localhost:5178/%E4            # 期望 400
+curl -s -o /dev/null -w "%{http_code}\n" --path-as-is 'http://localhost:5178/../dist-x/a'  # 期望 403
+curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:5178/api/chatx -d '{}'   # 期望 404/405
+</code></pre>
+
+<h4>3) 开发联调（5177 + 5178）</h4>
+<pre><code>npm start          # 终端 A：代理与静态服务
+npm run dev        # 终端 B：5177，/api 代理到 5178（vite.config.ts:6-11）
+# 浏览器打开 http://localhost:5177，确认 AI 请求走 /api/chat 成功
+</code></pre>
+
+<h4>4) 手工冒烟（每阶段跑一遍，10 条）</h4>
+<ol class="steps">
+  <li>新建 → 选模板「公众号长文」→ 内容与标题按模板生成 → 刷新后仍在</li>
+  <li>连续快速输入 100 字后立即关闭标签页 → 重开内容完整（F3）</li>
+  <li>暗色主题刷新 → 无白闪（F5）</li>
+  <li>选中一段 → AI「润色」→ 流式输出 → 「替换选中」→ 位置与内容正确（S4）</li>
+  <li>构造 1 万字选区 → 「润色」→ 替换后不丢尾部（S1）</li>
+  <li>无文档状态点「选材 → 插入文档」→ 自动新建并写入（S2）</li>
+  <li>A 文档生成结果 → 切到 B → 写入按钮不可用（S3）</li>
+  <li>生成中点「停止」与关闭抽屉 → 立刻停止、无残留 loading（S5）</li>
+  <li>导出备份 → 清空数据 → 导入备份 → 文档数与内容一致（F4/S7）</li>
+  <li>错误 Key / 不可达 Base URL → 错误文案明确、按钮可重试（S5/S6）</li>
+</ol>
+
+<h2 id="compare">六、重大改动方案对比与风险</h2>
+
+<h3>6.1 文档状态与存储布局（P1 + P5）</h3>
+<table>
+  <thead><tr><th>方案</th><th>做法</th><th>收益</th><th>代价 / 风险</th><th>结论</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>A 保守</td>
+      <td>保持单 <code>docs</code> 数组，只把 Sidebar 派生值与预览做记忆化</td>
+      <td>改动 2-3 个文件，无数据迁移；消除大部分跨文档重算</td>
+      <td>整包写入与配额问题仍在；输入路径仍需遍历全数组</td>
+      <td>作为阶段 3 的第一个提交（低风险、可先合并）</td>
+    </tr>
+    <tr>
+      <td><strong>B 推荐</strong></td>
+      <td>元数据 + 正文分离，<code>davinci.doc.&lt;id&gt;</code> 分键 + <code>docs.index</code>，<code>schemaVersion: 2</code>，启动时一次性迁移</td>
+      <td>输入只碰当前文档；写入量与单篇大小成正比；配额分散、可提示占用</td>
+      <td>需要迁移逻辑与「迁移失败不破坏旧数据」的保护；约 4-5 个文件联动</td>
+      <td>阶段 3 收口方案</td>
+    </tr>
+    <tr>
+      <td>C 外部 store</td>
+      <td>引入 zustand/jotai 管理 docs 与流式状态</td>
+      <td>减少 props 传递</td>
+      <td>组件树只有 3 层，props 不是瓶颈；新增依赖违背「零依赖本地工具」定位</td>
+      <td>不采纳</td>
+    </tr>
+    <tr>
+      <td>D IndexedDB</td>
+      <td>正文迁到 IndexedDB</td>
+      <td>容量与写入成本彻底解决</td>
+      <td>异步读写 + 迁移复杂；当前量级（&lt; 5MB）用不上</td>
+      <td>仅在长期超 5MB 时另行评估</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>6.2 编辑指令模型（S1 + S2 + S4）</h3>
+<table>
+  <thead><tr><th>方案</th><th>做法</th><th>取舍</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>A 现状</td>
+      <td><code>{id,text,mode}</code>，Editor 自行读 DOM 选区</td>
+      <td>实现最简，但无法表达「这段文本对应哪一篇、哪一个区间」，即 D1/D2/D3 的根因</td>
+    </tr>
+    <tr>
+      <td><strong>B 推荐</strong></td>
+      <td><code>{id, docId, range:{start,end}|null, mode, text}</code>；Editor 先校验 <code>docId</code> 与 <code>range</code> 合法性再应用</td>
+      <td>多一层数据契约，但把「发给模型的片段」与「被替换的片段」强制绑定，从结构上消除丢字与串台</td>
+    </tr>
+    <tr>
+      <td>C 直写 store</td>
+      <td>AI 结果直接更新文档状态，跳过确认</td>
+      <td>与「确认后才写入」的产品原则冲突，不采纳</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>6.3 流式请求编排（P3）</h3>
+<p>建议 <code>lib/sse.ts</code>（纯解析器，可单测）+ <code>lib/stream.ts</code>（请求与错误映射）+ <code>useStreamTask()</code>（React 状态机）三层，替换现有两处副本；不引入第三方 AI SDK（与「纯本地、零依赖」定位冲突）。风险在于改动同时触及两个面板的交互细节，需以「错误文案与停止行为逐条对照」为验收。</p>
+
+<h3>风险与回滚</h3>
+<ul>
+  <li><strong>核心路径集中</strong>：阶段 2/3 改动集中在 <code>App.tsx</code> / <code>Editor.tsx</code> / <code>storage.ts</code>，这三处任何回归都直接影响正文。必须先在 E1 建立测试与手工冒烟基线，再动它们。</li>
+  <li><strong>数据迁移不可逆</strong>：P5 迁移前先写新键、校验读回、再写 <code>schemaVersion</code>，旧键保留一个版本周期；失败则整体不写、保持旧键可读。</li>
+  <li><strong>默认行为变更</strong>：S8 收紧监听地址会影响「局域网共享/投屏演示」，需在 README 明示 <code>HOST=0.0.0.0</code> 的用法，避免用户以为功能坏了。</li>
+  <li><strong>回滚方式</strong>：每阶段单 PR + 单一 revert 可回退；存储布局类改动不回滚数据，只回滚代码（新键可被旧代码忽略，旧键仍在）。</li>
+</ul>
+
+<!-- ================= 附录 ================= -->
+<h2 id="evidence">附录：实测记录与未覆盖项</h2>
+
+<h3>A. 实测记录（全部在 <code>/tmp</code> 副本执行，仓库未改动）</h3>
+<table>
+  <thead><tr><th>验证</th><th>命令</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>类型检查</td><td><code>npx tsc --noEmit</code></td><td>退出码 0，无输出</td></tr>
+    <tr><td>生产构建</td><td><code>npm run build</code></td><td>44 modules；<code>index-COVegWOc.js 193.69 kB</code>（gzip 71.69 kB）；<code>index-BUnI6-6H.css 26.39 kB</code>（gzip 5.83 kB）；<code>index.html 0.83 kB</code>；577ms</td></tr>
+    <tr><td>服务健康</td><td><code>curl /api/health</code></td><td>200 <code>{"ok":true,"service":"davinci","version":"1.0.0"}</code></td></tr>
+    <tr><td>畸形 URL</td><td><code>curl --path-as-is /%E4</code></td><td>连接被断开（<code>000</code>），进程退出；日志 <code>URIError: URI malformed at serveStatic (server.mjs:152)</code>；随后 <code>/api/health</code> 也返回 000</td></tr>
+    <tr><td>兄弟目录读取</td><td><code>curl --path-as-is /../dist-secret/s.txt</code></td><td>返回该文件内容（<code>LEAK</code>），越出 <code>dist</code></td></tr>
+    <tr><td>路由前缀</td><td><code>POST /api/chatx</code></td><td>200 分支进入代理，返回 <code>401</code>（应为 404/405）</td></tr>
+    <tr><td>端口占用</td><td>重复 <code>node server.mjs</code></td><td>打印 Node 原始 <code>EADDRINUSE</code> 堆栈，无中文提示</td></tr>
+  </tbody>
+</table>
+
+<h3>B. 未覆盖 / 待确认（避免臆测，明确标注）</h3>
+<ul>
+  <li><strong>真实上游模型的 SSE 兼容性未验证</strong>：<code>reasoning_content</code>、多行 <code>data:</code>、心跳注释行、错误帧、无 <code>[DONE]</code> 的收尾行为，均只做了代码阅读。建议 E1 中用录制帧做单测，而不是依赖真实 Key。</li>
+  <li><strong>未做浏览器端 E2E</strong>（仓库无 Playwright/Cypress）。阶段 2/3 建议补最小 E2E：用本地 mock 上游返回固定 SSE，验证「生成 → 停止 → 替换」链路。</li>
+  <li><strong>未实测 localStorage 上限</strong>（不同浏览器约 5MB，字符与字节换算随中文变化）。P5 的迁移阈值应在阶段 3 用压测确认后再定。</li>
+  <li><strong>HEAD 请求的响应体行为未实测</strong>（Node 会自动抑制 HEAD 的 body），故未把它列为缺陷；如需严谨可加一条集成测试。</li>
+  <li><strong>样式層</strong>只做了静态阅读（1,837 行、无 lint），未做视觉回归；F5/F7/E5 涉及样式改动时建议用浏览器逐屏截图对照。</li>
+</ul>
+
+<footer>
+  <p>本报告为只读分析的产物：只阅读了 <code>src</code>、<code>server.mjs</code>、配置与文档，构建/启动/攻击面验证均在 <code>/tmp</code> 副本执行，仓库工作树未被修改。文中的行号基于提交 <code>db123c2</code>。</p>
+</footer>
+
+</div>
+</body>
+</html>
