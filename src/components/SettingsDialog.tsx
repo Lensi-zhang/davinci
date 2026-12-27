@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Settings } from '../lib/types'
 import { testConnection } from '../lib/ai'
+import { isTauri } from '../lib/platform'
 import { Icon } from './Icons'
 import Modal from './Modal'
 
@@ -236,17 +237,19 @@ export default function SettingsDialog({
             />
           </label>
 
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={draft.useProxy}
-              onChange={(e) => patch({ useProxy: e.target.checked })}
-            />
-            <span>
-              通过本地服务转发请求
-              <em>推荐开启，可避开浏览器跨域限制；关闭后浏览器直连模型服务。</em>
-            </span>
-          </label>
+          {!isTauri && (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={draft.useProxy}
+                onChange={(e) => patch({ useProxy: e.target.checked })}
+              />
+              <span>
+                通过本地服务转发请求
+                <em>推荐开启，可避开浏览器跨域限制；关闭后浏览器直连模型服务。</em>
+              </span>
+            </label>
+          )}
 
           <div className="test-row">
             <button className="btn btn-outline btn-sm" onClick={runTest} disabled={test.status === 'testing'}>

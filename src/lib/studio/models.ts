@@ -367,6 +367,7 @@ export type ErrorCode =
   | 'auth'
   | 'rate_limit'
   | 'upstream_5xx'
+  | 'bad_request'
   | 'timeout'
   | 'aborted'
   | 'content_filtered'

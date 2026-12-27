@@ -1,4 +1,5 @@
 import type { Settings } from './types'
+import { isTauri } from './platform'
 
 const SETTINGS_KEY = 'davinci.settings.v1'
 const CLEANUP_KEY = 'davinci.cleanup.write-removed.v1'
@@ -48,11 +49,14 @@ function write(key: string, value: unknown): boolean {
 
 export function loadSettings(): Settings {
   const stored = read<Partial<Settings>>(SETTINGS_KEY, {})
-  return { ...defaultSettings, ...stored }
+  const merged = { ...defaultSettings, ...stored }
+  // 桌面端 API Key 只存在于内存与 IPC，不读取也不写回本地磁盘
+  return isTauri ? { ...merged, apiKey: '' } : merged
 }
 
 export function saveSettings(settings: Settings): boolean {
-  return write(SETTINGS_KEY, settings)
+  const next = isTauri ? { ...settings, apiKey: '' } : settings
+  return write(SETTINGS_KEY, next)
 }
 
 /**

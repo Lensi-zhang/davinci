@@ -1,5 +1,7 @@
+import { Channel, invoke } from '@tauri-apps/api/core'
 import type { ChatMessage, Settings } from './types'
 import type { ErrorCode, Usage } from './studio/models'
+import { isTauri } from './platform'
 
 /** 带状态码的接口错误：队列据此判断是否重试 */
 export class ApiError extends Error {
@@ -16,6 +18,18 @@ export class ApiError extends Error {
 export function classifyError(err: unknown): { code: ErrorCode; retriable: boolean } {
   const name = (err as { name?: string } | null)?.name ?? ''
   if (name === 'AbortError') return { code: 'aborted', retriable: false }
+
+  // Tauri 传输层的结构化错误：{ code, message }
+  const transportCode = (err as { code?: string } | null)?.code
+  if (transportCode) {
+    const code = transportCode as ErrorCode
+    const retriable =
+      code === 'rate_limit' ||
+      code === 'upstream_5xx' ||
+      code === 'timeout' ||
+      code === 'network'
+    return { code, retriable }
+  }
 
   if (err instanceof ApiError) {
     if (err.status === 401 || err.status === 403) return { code: 'auth', retriable: false }
@@ -125,6 +139,12 @@ function buildRequest({ settings, messages, stream, includeUsage }: RequestOptio
 export async function streamChat(
   options: StreamOptions & { onDelta: (chunk: string) => void },
 ): Promise<string> {
+  return isTauri ? tauriStream(options) : webStream(options)
+}
+
+async function webStream(
+  options: StreamOptions & { onDelta: (chunk: string) => void },
+): Promise<string> {
   const { settings, signal, onDelta, onReasoning, onUsage, includeUsage } = options
   if (!settings.apiKey.trim()) {
     throw new Error('尚未配置 API Key，请打开右上角「设置」填写模型信息。')
@@ -192,11 +212,98 @@ export async function streamChat(
   return full
 }
 
+type TauriChatEvent =
+  | { type: 'delta'; content: string }
+  | { type: 'reasoning'; content: string }
+  | { type: 'usage'; usage: { promptTokens?: number; completionTokens?: number; totalTokens?: number } }
+  | { type: 'done'; finishReason?: string | null }
+
+class TauriError extends Error {
+  code: ErrorCode
+
+  constructor(code: ErrorCode, message: string) {
+    super(message)
+    this.name = 'TauriError'
+    this.code = code
+  }
+}
+
+async function tauriStream(
+  options: StreamOptions & { onDelta: (chunk: string) => void },
+): Promise<string> {
+  const { settings, signal, onDelta, onReasoning, onUsage, includeUsage } = options
+  if (!settings.apiKey.trim()) {
+    throw new Error('尚未配置 API Key，请打开右上角「设置」填写模型信息。')
+  }
+  if (signal?.aborted) throw new DOMException('请求已取消', 'AbortError')
+
+  const requestId = `chat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  let full = ''
+  const channel = new Channel<TauriChatEvent>()
+  channel.onmessage = (event) => {
+    if (event.type === 'delta') {
+      if (!event.content) return
+      full += event.content
+      onDelta(event.content)
+    } else if (event.type === 'reasoning') {
+      if (event.content) onReasoning?.(event.content)
+    } else if (event.type === 'usage') {
+      onUsage?.({
+        promptTokens: event.usage.promptTokens,
+        completionTokens: event.usage.completionTokens,
+        totalTokens: event.usage.totalTokens,
+        estimated: false,
+      })
+    }
+  }
+
+  const abort = () => {
+    void invoke('chat_abort', { requestId }).catch(() => {})
+  }
+  signal?.addEventListener('abort', abort, { once: true })
+
+  try {
+    await invoke('chat_stream', {
+      requestId,
+      request: {
+        settings: {
+          baseUrl: settings.baseUrl,
+          apiKey: settings.apiKey,
+          model: settings.model,
+          temperature: settings.temperature,
+          maxTokens: settings.maxTokens,
+          tokenParam: settings.tokenParam,
+        },
+        messages: options.messages,
+        includeUsage: Boolean(includeUsage),
+      },
+      onEvent: channel,
+    })
+  } catch (err) {
+    if (signal?.aborted) throw new DOMException('请求已取消', 'AbortError')
+    const code = (err as { code?: string } | null)?.code
+    const message = (err as { message?: string } | null)?.message || String(err)
+    if (code) throw new TauriError(code as ErrorCode, message)
+    throw new Error(message)
+  } finally {
+    signal?.removeEventListener('abort', abort)
+  }
+
+  if (signal?.aborted) throw new DOMException('请求已取消', 'AbortError')
+  return full
+}
+
 export async function testConnection(settings: Settings): Promise<string> {
   if (!settings.apiKey.trim()) throw new Error('请先填写 API Key')
   const messages: ChatMessage[] = [
     { role: 'user', content: '请只回复四个字：连接成功' },
   ]
+
+  if (isTauri) {
+    const text = await streamChat({ settings, messages, onDelta: () => {} })
+    return text.trim() || '连接成功'
+  }
+
   const { url, headers, body } = buildRequest({ settings, messages, stream: false })
 
   let res: Response
