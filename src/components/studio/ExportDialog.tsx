@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Chapter, ComplianceReport, Work } from '../../lib/studio/models'
 import { buildTomatoText, exportNeedsConfirm } from '../../lib/studio/format/tomato'
+import { isTauri, saveTextFile } from '../../lib/platform'
 import { useToast } from '../ToastProvider'
 import Modal from '../Modal'
 
@@ -58,16 +59,16 @@ export default function ExportDialog({
     }
   }
 
-  const download = () => {
+  const download = async () => {
     if (!confirmExport()) return
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${(work.title || '未命名作品').replace(/[\\/:*?"<>|]/g, '_')}-番茄.txt`
-    link.click()
-    URL.revokeObjectURL(url)
-    showToast('已下载 txt')
+    const name = `${(work.title || '未命名作品').replace(/[\\/:*?"<>|]/g, '_')}-番茄.txt`
+    try {
+      const result = await saveTextFile({ name, text, extensions: ['txt'] })
+      if (result.canceled) return
+      showToast(isTauri && result.path ? `已保存到 ${result.path}` : '已下载 txt')
+    } catch (err) {
+      showToast(`保存失败：${(err as Error).message}`)
+    }
   }
 
   return (

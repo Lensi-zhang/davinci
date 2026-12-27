@@ -15,6 +15,10 @@ export default defineConfig({
   server: {
     port: 5177,
     strictPort: true,
+    watch: {
+      // 桌面端编译产物与源码无关，监听它们会耗尽文件句柄（ENOSPC）
+      ignored: ['**/src-tauri/**'],
+    },
     proxy: {
       '/api': 'http://localhost:5178',
     },

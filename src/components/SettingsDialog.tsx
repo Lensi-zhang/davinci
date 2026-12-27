@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react'
 import type { Settings } from '../lib/types'
 import { testConnection } from '../lib/ai'
-import { isTauri } from '../lib/platform'
+import { getDataDir, isTauri, openTextFile, saveTextFile } from '../lib/platform'
+import {
+  backupCounts,
+  backupFileName,
+  buildBackup,
+  describeBackup,
+  importBackup,
+  parseBackup,
+  type ImportMode,
+} from '../lib/backup'
 import { Icon } from './Icons'
 import Modal from './Modal'
 
@@ -82,14 +91,33 @@ export default function SettingsDialog({
   const [draft, setDraft] = useState<Settings>(settings)
   const [showKey, setShowKey] = useState(false)
   const [test, setTest] = useState<TestState>({ status: 'idle', message: '' })
+  const [restoreMode, setRestoreMode] = useState<ImportMode>('merge')
+  const [busy, setBusy] = useState<'backup' | 'restore' | null>(null)
+  const [dataDir, setDataDir] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) {
       setDraft(settings)
       setTest({ status: 'idle', message: '' })
       setShowKey(false)
+      setBusy(null)
     }
   }, [open, settings])
+
+  useEffect(() => {
+    if (!open || !isTauri) return
+    let alive = true
+    getDataDir()
+      .then((dir) => {
+        if (alive) setDataDir(dir)
+      })
+      .catch(() => {
+        if (alive) setDataDir(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [open])
 
   const patch = (part: Partial<Settings>) => setDraft((prev) => ({ ...prev, ...part }))
 
@@ -100,6 +128,64 @@ export default function SettingsDialog({
       setTest({ status: 'ok', message: `连接成功：${reply.slice(0, 40)}` })
     } catch (err) {
       setTest({ status: 'fail', message: (err as Error).message })
+    }
+  }
+
+  const runBackup = async () => {
+    setBusy('backup')
+    try {
+      const file = await buildBackup(draft)
+      const result = await saveTextFile({
+        name: backupFileName(),
+        text: JSON.stringify(file, null, 2),
+        extensions: ['json'],
+      })
+      if (result.canceled) return
+      onToast(`备份完成：${describeBackup(backupCounts(file))}（不含 API Key）`)
+    } catch (err) {
+      onToast(`备份失败：${(err as Error).message}`)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const runRestore = async () => {
+    setBusy('restore')
+    try {
+      const picked = await openTextFile({ extensions: ['json'] })
+      if (picked.canceled) return
+      if (!picked.ok || !picked.text) {
+        onToast('恢复失败：没有读到文件内容')
+        return
+      }
+      const parsed = parseBackup(picked.text)
+      if (!parsed.ok) {
+        onToast(`恢复失败：${parsed.error}`)
+        return
+      }
+      const label = restoreMode === 'replace' ? '覆盖' : '合并'
+      const detail =
+        restoreMode === 'replace'
+          ? '会先清空当前的作品、章节、选题、榜单、报告与批次，无法撤销。'
+          : '同一 id 保留较新的一份，其余追加，不删除现有数据。'
+      const confirmed = window.confirm(
+        `将按「${label}」导入 ${describeBackup(parsed.counts)}\n${detail}\n\n建议先停止正在运行的任务。继续吗？`,
+      )
+      if (!confirmed) return
+      const result = await importBackup(parsed.backup, restoreMode)
+      const next: Settings = { ...draft, ...result.settings, apiKey: draft.apiKey }
+      setDraft(next)
+      onSave(next)
+      const keptTotal = Object.values(result.kept).reduce((sum, value) => sum + value, 0)
+      onToast(
+        `已恢复：写入 ${describeBackup(result.added)}${
+          keptTotal ? `，保留现有 ${keptTotal} 条较新记录` : ''
+        }`,
+      )
+    } catch (err) {
+      onToast(`恢复失败：${(err as Error).message}`)
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -174,6 +260,12 @@ export default function SettingsDialog({
               </button>
             </div>
           </label>
+
+          {isTauri && (
+            <p className="backup-hint">
+              桌面端的 API Key 只保存在本次运行的内存里，不写入磁盘、日志或备份文件；每次启动都需要重新输入（系统凭据记忆留到后续版本）。
+            </p>
+          )}
 
           <label className="field">
             <span>模型名称</span>
@@ -282,6 +374,52 @@ export default function SettingsDialog({
             <span>达芬奇 · AI 写作工作室 v{__APP_VERSION__}</span>
             <span className="about-keys">Ctrl+, 设置</span>
           </div>
+        </section>
+
+        <section className="setting-block">
+          <div className="block-title">
+            <Icon name="download" size={14} />
+            数据与备份
+          </div>
+
+          <p className="backup-hint">
+            备份包含作品、章节、选题、榜单、合规报告、批次与偏好设置，永久剔除 API Key。恢复前请先停止正在运行的任务。
+          </p>
+
+          <div className="backup-actions">
+            <button className="btn btn-outline btn-sm" onClick={runBackup} disabled={busy !== null}>
+              {busy === 'backup' ? '正在备份…' : '备份为 JSON'}
+            </button>
+
+            <label className="backup-mode">
+              恢复策略
+              <select
+                value={restoreMode}
+                onChange={(e) => setRestoreMode(e.target.value as ImportMode)}
+                disabled={busy !== null}
+              >
+                <option value="merge">合并（同 id 保留较新）</option>
+                <option value="replace">覆盖（先清空现有数据）</option>
+              </select>
+            </label>
+
+            <button className="btn btn-outline btn-sm" onClick={runRestore} disabled={busy !== null}>
+              {busy === 'restore' ? '正在恢复…' : '从备份恢复'}
+            </button>
+          </div>
+
+          {isTauri && dataDir && (
+            <div className="data-dir">
+              数据目录
+              <code>{dataDir}</code>
+            </div>
+          )}
+
+          {!isTauri && (
+            <div className="data-dir">
+              Web 模式数据保存在浏览器 IndexedDB，清理站点数据会一并删除，建议定期备份。
+            </div>
+          )}
         </section>
       </div>
     </Modal>
