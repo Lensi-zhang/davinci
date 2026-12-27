@@ -1,9 +1,9 @@
 /** 番茄短篇生成与合规校对的领域模型（P0 地基，无 React / DOM 依赖） */
 import { countChars, uid } from '../text'
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
-/** 单段正文的目标字数区间：受 maxTokens=2048 与中文单次输出量约束 */
+/** 单段正文的目标字数区间：受 maxTokens=3072 与中文单次输出量约束 */
 export const SEGMENT_MIN_WORDS = 900
 export const SEGMENT_MAX_WORDS = 1200
 
@@ -76,11 +76,30 @@ export const DEFAULT_MAX_ATTEMPTS = 2
 
 export type WorkStatus = 'idea' | 'drafting' | 'review' | 'ready'
 
+export type BeatScene = {
+  location: string
+  time: string
+  cast: string[]
+}
+
 export type OutlineBeat = {
   index: number
   title: string
   summary: string
   targetWords: number
+  /** V1.2 结构化五要素；旧作品可能缺失，读取方必须容忍 */
+  scene?: BeatScene
+  goal?: string
+  obstacle?: string
+  turn?: string
+  exitHook?: string
+  mustUse?: string[]
+}
+
+/** 结构化场景状态：每节结束时更新，供下一节直接接续 */
+export type SceneState = BeatScene & {
+  openAction: string
+  heldItems: string[]
 }
 
 export type StoryPosition = {
@@ -127,6 +146,8 @@ export type StoryState = {
   threads: StoryThread[]
   promises: StoryPromise[]
   truths: StoryTruth[]
+  /** 结构化场景状态；旧数据缺失时由生成链路按位置兜底 */
+  sceneState?: SceneState
 }
 
 /** 生成时的上下文装配参数，写进任务 spec，保证重放时使用同一套预算规则 */
@@ -138,11 +159,15 @@ export type StoryContextPlan = {
 }
 
 export const DEFAULT_STORY_CONTEXT_PLAN: StoryContextPlan = {
-  budgetTokens: 1800,
-  positionChars: 480,
+  budgetTokens: 2400,
+  positionChars: 1000,
   threadLimit: 8,
   includeTruths: true,
 }
+
+/** 正文生成参数：与风格解耦，避免高温长文进入重复循环 */
+export const SEGMENT_TEMPERATURE = 0.8
+export const SEGMENT_MAX_TOKENS = 3072
 
 export const AI_EXPLICIT_TEXT = '本作品由 AI 辅助生成，经人工审校。'
 
@@ -222,6 +247,8 @@ export type Chapter = {
   }
   /** 重写/自动合并等修复留下的说明，供界面提示，不参与导出 */
   repairNote?: string
+  /** 与前面章节的 8-gram 重合率；超过阈值时进入机械审读清单 */
+  repeatRate?: number
   updatedAt: number
 }
 
@@ -518,6 +545,7 @@ export function createStoryState(): StoryState {
     threads: [],
     promises: [],
     truths: [],
+    sceneState: { location: '', time: '', cast: [], openAction: '', heldItems: [] },
   }
 }
 

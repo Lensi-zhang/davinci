@@ -13,8 +13,14 @@ import {
   buildComplianceMessages,
   parseFindings,
 } from '../prompts/compliance'
-import { buildOutlineMessages, parseBeats } from '../prompts/outline'
+import { buildOutlineMessages, findDuplicateSummary, parseBeats } from '../prompts/outline'
 import { SEGMENT_PROMPT_VERSION, buildSegmentMessages, sanitizeSegment } from '../prompts/segment'
+import {
+  CROSS_CHAPTER_REPEAT_LIMIT,
+  crossChapterRepeatRate,
+  formatRepeatRate,
+  isRepeatFlagged,
+} from '../quality/repeat'
 import {
   REWRITE_PROMPT_VERSION,
   buildRewriteMessages,
@@ -34,6 +40,8 @@ import {
 } from '../story'
 import {
   DEFAULT_STORY_CONTEXT_PLAN,
+  SEGMENT_MAX_TOKENS,
+  SEGMENT_TEMPERATURE,
   createAiLabel,
   createChapter,
   distributeTargets,
@@ -219,15 +227,42 @@ async function runOutline(job: GenerationJob, ctx: JobContext): Promise<JobOutco
   const stage = '生成大纲'
   const target = Math.max(800, plan.segments * 120)
   ctx.onProgress({ charsDone: 0, charsTarget: target, stage })
-  const { data: parsed, usage } = await streamJson({
+  const parse = (text: string) => parseBeats(text, plan.segments)
+  const first = await streamJson({
     settings: ctx.settings,
     messages,
     signal: ctx.signal,
     temperature: 0.7,
-    parse: (text) => parseBeats(text, plan.segments),
+    parse,
     onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: target, stage }),
     onDelta: ctx.onDelta,
   })
+  let parsed = first.data
+  let usage = first.usage
+
+  // 语义校验：各节 summary 不得近似重复；不合格只重试一次
+  const duplicate = findDuplicateSummary(parsed)
+  if (duplicate) {
+    ctx.onProgress({ charsDone: 0, charsTarget: target, stage: '大纲重复，重试' })
+    const retry = await streamJson({
+      settings: ctx.settings,
+      messages: [
+        ...messages,
+        { role: 'assistant', content: JSON.stringify(parsed).slice(0, 4000) },
+        {
+          role: 'user',
+          content: `第 ${duplicate.first} 节与第 ${duplicate.second} 节的 summary 近似重复（相似度 ${Math.round(duplicate.score * 100)}%）。请整套重写大纲：保留选题、节数与五要素，但每节必须有独立的场景、目标、阻碍、转折和结尾钩子，不能把同一场景换个说法再写一遍。只输出 JSON 数组。`,
+        },
+      ],
+      signal: ctx.signal,
+      temperature: 0.5,
+      parse,
+      onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: target, stage }),
+      onDelta: ctx.onDelta,
+    })
+    parsed = retry.data
+    usage = mergeUsage(usage, retry.usage)
+  }
 
   const even = distributeTargets(work.targetWords, parsed.length)
   const modelTotal = parsed.reduce((sum, beat) => sum + (beat.targetWords ?? 0), 0)
@@ -238,6 +273,12 @@ async function runOutline(job: GenerationJob, ctx: JobContext): Promise<JobOutco
     title: beat.title || `第 ${i + 1} 节`,
     summary: beat.summary,
     targetWords: trustModel && beat.targetWords ? beat.targetWords : even[i],
+    scene: beat.scene,
+    goal: beat.goal,
+    obstacle: beat.obstacle,
+    turn: beat.turn,
+    exitHook: beat.exitHook,
+    mustUse: beat.mustUse,
   }))
 
   const existing = await repo.listChapters(work.id)
@@ -304,10 +345,15 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
   const previousTail = previous.length
     ? previous[previous.length - 1].content.trim().slice(-1500)
     : ''
+  const previousBeat = work.outline.find((item) => item.index === chapter.index - 1)
   const nextBeat = work.outline.find((item) => item.index === chapter.index + 1)
   const style = getStyle(work.styleId)
   const targetWords = job.spec.targetWords ?? beat.targetWords ?? 1000
-  const contextPlan = job.spec.contextPlan ?? DEFAULT_STORY_CONTEXT_PLAN
+  const contextPlan = {
+    ...(job.spec.contextPlan ?? DEFAULT_STORY_CONTEXT_PLAN),
+  }
+  // 上一节尾部上下文固定在 800–1200 字，既保留连续性又不挤占五要素
+  contextPlan.positionChars = Math.min(1200, Math.max(800, contextPlan.positionChars || 1000))
 
   const topic = work.topicId ? await repo.getTopic(work.topicId) : null
   const storyState =
@@ -333,6 +379,11 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
     beat,
     nextBeatTitle: nextBeat?.title,
     storyContext: storyContext.text,
+    previousExitHook: previousBeat?.exitHook,
+    sceneState: storyState.sceneState,
+    topicHook: topic?.hook,
+    topicConflict: topic?.conflict,
+    topicPayoff: topic?.payoff,
     targetWords,
   })
 
@@ -340,20 +391,52 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
   ctx.onProgress({ charsDone: 0, charsTarget: targetWords, stage })
 
   try {
-    const { text, usage } = await streamText({
-      settings: { ...ctx.settings, temperature: style.temperature },
-      messages,
-      signal: ctx.signal,
-      temperature: style.temperature,
-      onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: targetWords, stage }),
-      onDelta: ctx.onDelta,
-    })
+    let content = ''
+    let usage: Usage | undefined
+    let repeatRate = 0
+    const notes: string[] = []
 
-    const sanitized = sanitizeSegment(text)
-    // 上游偶尔会把同一节整段输出两遍：严格重复时只保留一份，整节写入仍是替换语义
-    const repeated = collapseRepeatedSection(sanitized)
-    const content = repeated ? sanitizeSegment(repeated.content) : sanitized
-    if (countChars(content) < 200) throw new Error('模型输出为空或过短，本节需要重试')
+    // 句级重复超阈值时在同一任务内重写一次；仍超则保留正文并打标，交给机械审读清单
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (ctx.signal.aborted) throw new DOMException('请求已取消', 'AbortError')
+      const attemptMessages: ChatMessage[] =
+        attempt === 0
+          ? messages
+          : [
+              ...messages,
+              { role: 'assistant', content: content.slice(0, 1200) },
+              {
+                role: 'user',
+                content: `上一版有 ${formatRepeatRate(repeatRate)} 的 8 字片段与前面章节重合，超过 ${Math.round(CROSS_CHAPTER_REPEAT_LIMIT * 100)}% 的上限。请重写本节：保留本节五要素与情节结果，但更换场景细节、动作、对白和句式，不得复用前面章节已经出现的句子。只输出正文。`,
+              },
+            ]
+      const generated = await streamText({
+        settings: { ...ctx.settings, temperature: SEGMENT_TEMPERATURE, maxTokens: SEGMENT_MAX_TOKENS },
+        messages: attemptMessages,
+        signal: ctx.signal,
+        temperature: SEGMENT_TEMPERATURE,
+        onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: targetWords, stage }),
+        onDelta: ctx.onDelta,
+      })
+      usage = mergeUsage(usage, generated.usage)
+      const sanitized = sanitizeSegment(generated.text)
+      // 上游偶尔会把同一节整段输出两遍：严格重复时只保留一份，整节写入仍是替换语义
+      const repeated = collapseRepeatedSection(sanitized)
+      if (repeated) notes.push(`已合并模型重复输出的 ${repeated.times} 份内容`)
+      content = repeated ? sanitizeSegment(repeated.content) : sanitized
+      if (countChars(content) < 200) throw new Error('模型输出为空或过短，本节需要重试')
+      repeatRate = crossChapterRepeatRate(
+        content,
+        previous.map((item) => item.content),
+      )
+      if (!isRepeatFlagged(repeatRate)) break
+    }
+
+    if (isRepeatFlagged(repeatRate)) {
+      notes.push(
+        `跨节 8-gram 重合 ${formatRepeatRate(repeatRate)}，超过 ${Math.round(CROSS_CHAPTER_REPEAT_LIMIT * 100)}%`,
+      )
+    }
 
     const nextState = advanceStoryState({ work: { ...work, storyState }, chapters, chapter, content })
     const aiLabel = work.aiLabel ?? createAiLabel()
@@ -379,9 +462,8 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
       source: 'job',
       jobId: job.id,
       aiAssisted: true,
-      repairNote: repeated
-        ? `已合并模型重复输出的 ${repeated.times} 份内容`
-        : undefined,
+      repairNote: notes.length ? notes.join('；') : undefined,
+      repeatRate: Math.round(repeatRate * 1000) / 1000,
       aiMeta: {
         model: ctx.settings.model,
         promptVersion: SEGMENT_PROMPT_VERSION,
@@ -629,7 +711,18 @@ async function runRewrite(job: GenerationJob, ctx: JobContext): Promise<JobOutco
   }
   await saveRewriteSnapshot(snapshot)
 
-  await repo.putChapter({ ...chapter, content: nextContent, status: 'edited' })
+  const repeatRate = crossChapterRepeatRate(
+    nextContent,
+    chapters
+      .filter((item) => item.index < chapter.index && item.content.trim())
+      .map((item) => item.content),
+  )
+  await repo.putChapter({
+    ...chapter,
+    content: nextContent,
+    status: 'edited',
+    repeatRate: Math.round(repeatRate * 1000) / 1000,
+  })
   const aiLabel = work.aiLabel ?? createAiLabel()
   const record: AiGenerationRecord = {
     id: uid('gen'),

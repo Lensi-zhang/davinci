@@ -78,11 +78,17 @@ async function handleChat(req, res) {
     model = 'mimo-v2.5-pro',
     messages = [],
     temperature = 0.8,
-    maxTokens = 2048,
-    tokenParam = 'max_completion_tokens',
+    maxTokens: maxTokensCamel,
+    max_tokens: maxTokensSnake,
+    max_completion_tokens: maxTokensCompletion,
+    tokenParam: tokenParamField,
     stream = true,
     includeUsage = false,
   } = payload
+  // 兼容前端直接发送 max_tokens / max_completion_tokens 的两种写法
+  const maxTokens = maxTokensCamel ?? maxTokensSnake ?? maxTokensCompletion ?? 2048
+  const tokenParam =
+    tokenParamField ?? (maxTokensSnake !== undefined ? 'max_tokens' : 'max_completion_tokens')
 
   if (!apiKey || !String(apiKey).trim()) {
     sendJson(res, 401, { error: '未配置 API Key，请先在「设置」中填写后再使用 AI 功能。' })

@@ -13,6 +13,11 @@ import {
 } from '../models'
 import { effectiveChapterMinWords, type Rulepack } from './rulepack'
 import { openThreads } from '../story'
+import {
+  CROSS_CHAPTER_REPEAT_LIMIT,
+  formatRepeatRate,
+  isRepeatFlagged,
+} from '../quality/repeat'
 
 export function buildMechanicalChecklist(input: {
   work: Work
@@ -149,6 +154,18 @@ export function buildMechanicalChecklist(input: {
     detail: paragraphs.length
       ? `${longLines.length} / ${paragraphs.length} 行超过 120 字`
       : '没有正文',
+  })
+
+  const repeated = sorted.filter((chapter) => isRepeatFlagged(chapter.repeatRate))
+  items.push({
+    id: 'format.repeat',
+    label: `跨节 8-gram 重复度（阈值 ${Math.round(CROSS_CHAPTER_REPEAT_LIMIT * 100)}%）`,
+    status: repeated.length ? 'warn' : 'pass',
+    detail: repeated.length
+      ? repeated
+          .map((chapter) => `第 ${chapter.index} 节 ${formatRepeatRate(chapter.repeatRate)}`)
+          .join('、')
+      : '未发现跨节复用句子',
   })
 
   return items

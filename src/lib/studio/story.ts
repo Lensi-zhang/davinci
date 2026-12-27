@@ -9,6 +9,7 @@ import {
   planLength,
   type Chapter,
   type OutlineBeat,
+  type SceneState,
   type StoryContextPlan,
   type StoryState,
   type StoryThread,
@@ -107,6 +108,21 @@ export function assembleStoryContext(
         `正在写第 ${chapterIndex} 节「${position.chapterTitle || '未命名'}」，已完成 ${position.wordsDone} 字。`,
         `上一节结尾：${lastSceneText}`,
       ].join('\n'),
+    },
+    {
+      key: 'scene',
+      title: '上一节结束时的场景状态',
+      share: 0.18,
+      priority: 0,
+      body: state.sceneState
+        ? [
+            `地点：${state.sceneState.location || '未注明'}`,
+            `时间：${state.sceneState.time || '未注明'}`,
+            `在场：${state.sceneState.cast.length ? state.sceneState.cast.join('、') : '未注明'}`,
+            `未完成动作：${state.sceneState.openAction || '无'}`,
+            `手中物件：${state.sceneState.heldItems.length ? state.sceneState.heldItems.join('、') : '无'}`,
+          ].join('\n')
+        : '（旧作品暂无结构化场景状态，请从上一节结尾画面接续）',
     },
     {
       key: 'constraints',
@@ -259,6 +275,36 @@ export function buildInitialStoryState(input: {
       text: beat.summary || beat.title,
     })),
     truths,
+    sceneState: {
+      location: outline[0]?.scene?.location ?? '',
+      time: outline[0]?.scene?.time ?? '',
+      cast: outline[0]?.scene?.cast ?? [],
+      openAction: '',
+      heldItems: outline[0]?.mustUse ?? [],
+    },
+  }
+}
+
+/**
+ * 一节写完后的结构化场景状态：地点/时间/在场沿用本节大纲，
+ * 未完成动作取最后一个画面，手中物件取本节必须出现的道具。
+ */
+export function advanceSceneState(
+  base: SceneState | undefined,
+  beat: OutlineBeat | undefined,
+  content: string,
+): SceneState {
+  const lines = content
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const lastLine = lines[lines.length - 1] ?? ''
+  return {
+    location: beat?.scene?.location || base?.location || '',
+    time: beat?.scene?.time || base?.time || '',
+    cast: beat?.scene?.cast?.length ? beat.scene.cast : (base?.cast ?? []),
+    openAction: lastLine.slice(-160),
+    heldItems: beat?.mustUse?.length ? beat.mustUse.slice(-4) : (base?.heldItems ?? []),
   }
 }
 
@@ -303,6 +349,13 @@ export function advanceStoryState(input: {
         ? { ...truth, readerKnown: true }
         : truth,
     ),
+    sceneState: keepLater
+      ? base.sceneState
+      : advanceSceneState(
+          base.sceneState,
+          work.outline.find((beat) => beat.index === chapter.index),
+          content,
+        ),
   }
 }
 
