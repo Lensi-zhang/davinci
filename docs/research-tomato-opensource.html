@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>达芬奇 · 番茄短篇与合规校对 · 开源实现调研</title>
+<style>
+  :root {
+    --bg: #f7f6f3;
+    --paper: #ffffff;
+    --ink: #1f2328;
+    --ink-2: #4b5563;
+    --ink-3: #6b7280;
+    --line: #e5e3de;
+    --line-strong: #d6d3cc;
+    --accent: #b4530f;
+    --accent-soft: #fdf3ea;
+    --ok: #1f7a4d;
+    --ok-soft: #eaf6ef;
+    --warn: #9a6208;
+    --warn-soft: #fdf6e3;
+    --block: #a12a2a;
+    --block-soft: #fbeeee;
+    --code-bg: #f4f3ef;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.75; -webkit-font-smoothing: antialiased; }
+  .layout { display: flex; align-items: flex-start; gap: 32px; max-width: 1280px; margin: 0 auto; padding: 40px 28px 96px; }
+  nav.toc { position: sticky; top: 24px; width: 218px; flex: 0 0 218px; font-size: 13px; line-height: 1.5; color: var(--ink-3); border-left: 2px solid var(--line); padding-left: 14px; }
+  nav.toc strong { display: block; color: var(--ink); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 10px; }
+  nav.toc a { display: block; color: var(--ink-2); text-decoration: none; padding: 3px 0; }
+  nav.toc a:hover { color: var(--accent); }
+  main { flex: 1 1 auto; min-width: 0; }
+  header.doc-head { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 28px 30px; margin-bottom: 26px; }
+  header.doc-head .kicker { color: var(--accent); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 8px; }
+  header.doc-head h1 { font-size: 26px; line-height: 1.35; margin: 0 0 10px; letter-spacing: -0.01em; }
+  header.doc-head p.sub { margin: 0; color: var(--ink-2); }
+  header.doc-head .meta { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line-strong); font-size: 12.5px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 18px; }
+  section { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 26px 30px 30px; margin-bottom: 22px; }
+  section > h2 { font-size: 19px; margin: 0 0 4px; letter-spacing: -0.01em; display: flex; align-items: baseline; gap: 10px; }
+  section > h2 .num { color: var(--accent); font-family: var(--mono); font-size: 13px; }
+  section > h2 + .lede { margin: 0 0 20px; color: var(--ink-3); font-size: 13.5px; }
+  h3 { font-size: 15.5px; margin: 26px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h4 { font-size: 14px; margin: 18px 0 6px; color: var(--ink); }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: var(--mono); font-size: 12.5px; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; color: #7a3b0c; white-space: nowrap; }
+  pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.65; margin: 12px 0; }
+  pre code { background: none; padding: 0; color: #23303f; white-space: pre; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13.5px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #faf9f6; font-weight: 600; font-size: 12.5px; color: var(--ink-2); }
+  tr:nth-child(even) td { background: #fcfcfa; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: #fcfcfa; }
+  .card h4 { margin-top: 0; }
+  .tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--ink-2); background: #fff; margin-right: 4px; }
+  .pill-ok, .pill-warn, .pill-block, .pill-none { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+  .pill-ok { background: var(--ok-soft); color: var(--ok); }
+  .pill-warn { background: var(--warn-soft); color: var(--warn); }
+  .pill-block { background: var(--block-soft); color: var(--block); }
+  .pill-none { background: #eceff3; color: #475569; }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 14px 0; font-size: 13.5px; }
+  .callout.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+  .callout.danger { border-left-color: var(--block); background: var(--block-soft); }
+  .callout.ok { border-left-color: var(--ok); background: var(--ok-soft); }
+  .callout strong { color: var(--ink); }
+  .repo { font-weight: 600; }
+  .repo small { display: block; font-weight: 400; color: var(--ink-3); font-size: 11.5px; line-height: 1.5; margin-top: 2px; }
+  .kv { font-size: 13px; }
+  .small { font-size: 12.5px; color: var(--ink-3); }
+  .nowrap { white-space: nowrap; }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--ink-3); margin: 10px 0 0; }
+  footer { text-align: center; color: var(--ink-3); font-size: 12px; padding: 10px 0 0; }
+  @media (max-width: 1080px) {
+    nav.toc { display: none; }
+    .layout { padding: 20px 14px 60px; }
+    .grid2 { grid-template-columns: 1fr; }
+    section { padding: 20px 18px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc">
+    <strong>目录</strong>
+    <a href="#summary">0 · 结论速览</a>
+    <a href="#license">1 · 许可证红线</a>
+    <a href="#d1">2 · 方向一：写作工作台</a>
+    <a href="#d2">3 · 方向二：长文编排</a>
+    <a href="#d3">4 · 方向三：合规与侵权</a>
+    <a href="#d4">5 · 方向四：存储与队列</a>
+    <a href="#d5">6 · 方向五：题材与提示词</a>
+    <a href="#adopt">7 · 采纳清单</a>
+    <a href="#revise">8 · 对设计的修正</a>
+    <a href="#method">9 · 方法与局限</a>
+  </nav>
+
+  <main>
+    <header class="doc-head">
+      <p class="kicker">Davinci · Open-source Research</p>
+      <h1>番茄短篇「生成 + 合规校对」<br />可借鉴的开源实现调研</h1>
+      <p class="sub">对照现有落地设计（P0 IndexedDB 地基 / P1 单篇 MVP / P2 批量），按五个方向收集候选，逐项给出活跃度、许可证、技术栈、可借鉴点、接入成本与风险，最后落到「借鉴思路 / 直接引入依赖 / 自研」三类清单。本文只做调研与分析，未修改任何代码。</p>
+      <div class="meta">
+        <span>数据快照：2026-12-27（GitHub API）</span>
+        <span>17 组关键词检索，重点展开 36 个仓库</span>
+        <span>约束：纯本地、零新增运行时依赖（除 1 个明确决策点）</span>
+        <span>基线：davinci 1.0.0</span>
+      </div>
+    </header>
+
+    <!-- ============ 0 ============ -->
+    <section id="summary">
+      <h2><span class="num">00</span>结论速览</h2>
+      <p class="lede">先给判断，证据与仓库细节在后面各章。</p>
+
+      <div class="grid2">
+        <div class="card">
+          <h4>六条结论</h4>
+          <ol>
+            <li><b>最值得精读的是 <a href="https://github.com/kele-tao/AI_Novel" target="_blank" rel="noreferrer">kele-tao/AI_Novel</a>（Apache-2.0）</b>：它的「故事圣经 + 分层规划 + 上下文预算装配 + 结构化输出有界修复 + 不可变版本 + 可恢复任务队列」几乎逐条命中本设计的 P1/P2 痛点，且许可证允许放心读代码。</li>
+            <li><b>最贴「番茄短篇」的是 <a href="https://github.com/tianyayu6/fanqie-hit-short-story" target="_blank" rel="noreferrer">tianyayu6/fanqie-hit-short-story</a>（MIT，55★）</b>：短篇而非长篇，包含标题导语、编辑审稿、去 AI 味、一句一行终稿。星少但方向最准，提示词结构值得拆。</li>
+            <li><b>「状态卡」应成为本设计的核心数据模型</b>：<a href="https://github.com/zenstory-ai/oh-story" target="_blank" rel="noreferrer">oh-story</a>（MIT，9.9k★）把长篇一致性拆成「当前位置 / 长期约束 / 活跃伏笔账本 / 下一章承诺 / 作者真相与读者已知分离」，比设计里三字段的 <code>StoryState</code> 完整得多，且可无损映射到短篇。</li>
+            <li><b>合规侧唯一值得直接引入的依赖是敏感词库</b>：<code>mint-filter</code>（仓库 <a href="https://github.com/ZhelinCheng/word-guard" target="_blank" rel="noreferrer">ZhelinCheng/word-guard</a>，MIT，0 依赖，41KB，Aho–Corasick，浏览器可用）。是否引入取决于「零新增依赖」这条约束能否松动；否则自研 80 行 trie 即可。</li>
+            <li><b>AI 标识要从「三态布尔」升级为符合 GB 45438-2025 的标识结构</b>：显式声明 + 隐式元数据 + 生成记录。参考实现都是小仓库（<a href="https://github.com/JavaerGe/lmmAI4j-web" target="_blank" rel="noreferrer">lmmAI4j-web</a> Apache-2.0、<a href="https://github.com/feely0208/dsh-ai-label-stamp" target="_blank" rel="noreferrer">dsh-ai-label-stamp</a> MIT），可直接对照字段。</li>
+            <li><b>存储与队列不需要 Dexie / p-queue</b>：设计里的薄封装方向正确，借鉴 Dexie 的迁移与索引写法、battery 的队列语义即可；只有 P2 队列复杂度上来时才考虑引入。</li>
+          </ol>
+        </div>
+        <div class="card">
+          <h4>许可证第一眼</h4>
+          <table>
+            <tr><th>结论</th><th>代表仓库</th></tr>
+            <tr><td><span class="pill-ok">可用</span> MIT / Apache / ISC</td><td>AI_Novel、NovelClaw、oh-story、word-guard、Dexie、idb、p-queue</td></tr>
+            <tr><td><span class="pill-warn">只看思路</span> GPL-3.0</td><td>Pagekin、vela、novelWriter、manuskript、webnovel-writer-opencode</td></tr>
+            <tr><td><span class="pill-block">只看思路</span> AGPL-3.0</td><td>AI-Novel-Writing-Assistant、neuro-book、goink、easy-writing、Closure</td></tr>
+            <tr><td><span class="pill-none">禁用代码/数据</span> 无许可证</td><td>funNLP（8.5 万★ 但无 LICENSE）、yanyiwu/simhash、gtkit/aigc</td></tr>
+          </table>
+          <p class="small">「只看思路」= 可以学架构、数据模型、交互与检查清单；<b>不能复制代码、提示词原文、词表数据</b>。详见第 1 章。</p>
+        </div>
+      </div>
+
+      <div class="callout ok">
+        <strong>一句话：</strong>这个方向的开源生态在 2026 年已经非常拥挤，但绝大多数是「Agent 技能包 / 桌面应用」，<b>没有可以直接嵌进 Vite + React 纯前端应用的成品</b>。真正可复用的是四样东西——<b>状态卡模型、上下文预算装配、结构化输出的修复式解析、合规标识字段</b>。本设计的骨架不需要推翻，只需在这四处加厚。
+      </div>
+    </section>
+
+    <!-- ============ 1 ============ -->
+    <section id="license">
+      <h2><span class="num">01</span>许可证红线（先看这一章）</h2>
+      <p class="lede">项目后续可能开源，许可证不兼容的代码一旦进来，清洗成本远高于重写。</p>
+
+      <table>
+        <tr><th>许可证</th><th>能否复制代码</th><th>能否参考思路</th><th>义务 / 风险</th><th>本项目处置</th></tr>
+        <tr>
+          <td><span class="pill-ok">MIT</span> <span class="pill-ok">ISC</span> <span class="pill-ok">BSD</span></td>
+          <td>可以</td><td>可以</td>
+          <td>保留版权与许可声明；无传染性</td>
+          <td>可用；引入时在 <code>THIRD_PARTY_NOTICES</code> 记录</td>
+        </tr>
+        <tr>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>可以</td><td>可以</td>
+          <td>保留 NOTICE / 变更声明；含专利授权条款</td>
+          <td>可用；同样登记 NOTICE</td>
+        </tr>
+        <tr>
+          <td><span class="pill-warn">GPL-3.0</span></td>
+          <td>不可（会传染整体衍生作品）</td><td>可以</td>
+          <td>分发衍生作品须整体 GPL 并公开源码</td>
+          <td>只读思路，<b>禁止复制代码与提示词文本</b></td>
+        </tr>
+        <tr>
+          <td><span class="pill-block">AGPL-3.0</span></td>
+          <td>不可（网络提供服务也触发）</td><td>可以</td>
+          <td>比 GPL 更严，SaaS 也需开源</td>
+          <td>只读思路，禁止复制</td>
+        </tr>
+        <tr>
+          <td><span class="pill-none">无 LICENSE</span></td>
+          <td>不可（默认保留所有权利）</td><td>可以（思想不受版权保护）</td>
+          <td>复制代码/词表/文档即侵权</td>
+          <td>禁止复制任何文件内容，包括词库数据</td>
+        </tr>
+        <tr>
+          <td><span class="pill-none">NOASSERTION</span></td>
+          <td>不确定</td><td>可以</td>
+          <td>API 未能识别，可能自定义许可或缺失许可</td>
+          <td>人工核对 LICENSE 前按「不可用」处理</td>
+        </tr>
+      </table>
+
+      <div class="callout danger">
+        <strong>三条最容易踩的线：</strong>
+        <ol style="margin:6px 0 0;">
+          <li><b>提示词文本也是受版权保护的作品</b>。oh-story、chinese-novelist-skill 这类仓库的核心资产就是 prompt 与流程文档。即便 MIT，整段照搬也需署名；GPL 项目（如 webnovel-writer-opencode）的 prompt 一段都不能抄。正确做法是<b>提炼字段与检查项，用自己的话重写</b>。</li>
+          <li><b>敏感词库的数据来源比代码许可更麻烦</b>。funNLP 有 8.5 万星但仓库无 LICENSE，且词表由多方拼装、来源不可考。不要把它当「免费词库」直接打包进产品；应自建基线词表或采购授权词库。</li>
+          <li><b>AGPL 项目里「看着像独立模块」的代码同样传染</b>。AI-Novel-Writing-Assistant、neuro-book、easy-writing 都是 AGPL，哪怕只抄一个 <code>queue.ts</code> 也会污染整个前端分发。</li>
+        </ol>
+      </div>
+
+      <p class="small">说明：上表的许可证取自 GitHub API 的 <code>license.spdx_id</code>；<code>NOASSERTION</code> 与 <code>NONE</code> 在报告中一律按「不可复制」处理。真正引入前仍需读一遍仓库根目录的 LICENSE 原文。</p>
+    </section>
+
+    <!-- ============ 2 ============ -->
+    <section id="d1">
+      <h2><span class="num">02</span>方向一：AI 小说 / 长文写作工具与工作台</h2>
+      <p class="lede">看的是「产品形态、信息架构、领域模型」，不是找能嵌入的组件。</p>
+
+      <table>
+        <tr><th style="width:23%">仓库 / 活跃度</th><th style="width:9%">许可证</th><th style="width:9%">技术栈</th><th style="width:34%">值得借鉴的具体点</th><th style="width:25%">接入成本与风险</th></tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/kele-tao/AI_Novel" target="_blank" rel="noreferrer">kele-tao/AI_Novel</a><small>★261 · 最近推送 2026-12-23</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>Python + SQLite + 原生 ES Module 前端（无 CDN）</td>
+          <td>
+            ① <b>故事圣经</b>：人物/地点/物品/组织/世界规则/关系/时间线/伏笔账本，每章后增量更新，带「锁定字段保护 + 冲突报告」；<br />
+            ② <b>分层规划</b>：书 → 卷 → 章 → 4–6 个 beat，每章记录写作时依据的计划版本，计划改动会把受影响章节标 <code>stale</code>；<br />
+            ③ <b>上下文装配</b>：计划链 + 相关性切片圣经 + 最近章节全文 + FTS 检索旧文，各自独立 token 预算，明确不做首尾截断；<br />
+            ④ <b>结构化输出</b>：JSON mode + pydantic 严格校验 + 有界修复重试，不用正则猜 JSON；<br />
+            ⑤ <b>版本</b>：每次生成/改写/手存都是不可变版本，可 diff 回滚，失败不写占位内容；<br />
+            ⑥ <b>可恢复队列</b>：任务与步骤入库，带 lease / heartbeat / 重启恢复。
+          </td>
+          <td>只读借鉴，成本低（读 README + 两三个 domain 模块）。<br /><span class="small">风险：面向长篇、后端 Python/SQLite，不能照搬；其「卷」层级对 5000 字短篇是冗余，需压成「大纲 → beat → 段」。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/iLearn-Lab/NovelClaw" target="_blank" rel="noreferrer">iLearn-Lab/NovelClaw</a><small>★384 · 2026-12-26</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>Python（多 agent + 本地门户）</td>
+          <td>运行目录 <code>runs/&lt;run_id&gt;/</code> 下放 <code>status.json</code> / <code>progress.log</code> / <code>chapters/</code>；进度用<b>事件流</b>表达（global_outline → chapter_outline_ready → chapter_plan → memory_snapshot → character_setting / world_setting 回写）。这套事件名可直接映射成任务的 <code>stage</code>。</td>
+          <td>低。只借事件与快照模型。<br /><span class="small">风险：多 agent 协作对 P1 过重，容易把简单流程做成不可调试的黑盒。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/zenstory-ai/oh-story" target="_blank" rel="noreferrer">zenstory-ai/oh-story</a><small>★9,951 · 2026-12-27</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>JavaScript（Agent Skill 包，适配 Claude Code / Codex）</td>
+          <td>「<b>续写状态卡</b>」四段式：当前位置（章/卷/故事时间）· 长期约束 · 活跃伏笔（编号 + 埋设章 + 回收章 + 优先级）· 下一章承诺；并显式区分「<b>作者真相</b>」与「<b>读者已知</b>」，防止角色未卜先知。另有去 AI 味的句式扫描、扫榜/拆文流程、check 脚本以退出码做质量门禁。</td>
+          <td>低（读文档 + 拆字段）。<br /><span class="small">风险：它是技能包不是库；prompt 文本受版权，只能提炼结构；「扫榜」能力会与设计「不抓榜单」的红线冲突。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/PenglongHuang/chinese-novelist-skill" target="_blank" rel="noreferrer">PenglongHuang/chinese-novelist-skill</a><small>★6,771 · 2026-12-27</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>JavaScript（Skill 包）</td>
+          <td>三层问答收敛需求；<b>创作记忆</b>记录用户偏好（题材/叙事风格/章节数/文字密度）；「小说书房」的<b>机械审读报告</b>：节奏突变、人物断档、口头禅落实——正好是合规报告里「格式/一致性」维度的现成检查项。</td>
+          <td>低。<br /><span class="small">风险：记忆偏好在纯本地单用户场景价值一般；审读规则需自己实现。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/syrizelink/OpenFic" target="_blank" rel="noreferrer">syrizelink/OpenFic</a><small>★1,362 · 2026-12-23</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>Python（跨平台一站式）</td>
+          <td>「灵感 → 设定 → 大纲 → 正文 → 导出」的一站式工作台信息架构，可对照检查本设计的页面树是否漏环节。</td>
+          <td>低。产品层参考。<br /><span class="small">风险：桌面端形态，交互不完全适用浏览器。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/xiaoshengxianjun/51mazi" target="_blank" rel="noreferrer">xiaoshengxianjun/51mazi</a><small>★524 · 2026-09-12</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>Vue（桌面端）</td>
+          <td>写作辅助工具的数据结构：随机取名、小说地图、关系图谱、人物档案、时间线。P2 若做「人物卡」可直接照这个字段集设计。</td>
+          <td>低。<br /><span class="small">风险：功能面很宽，P1 不该碰；容易做成玩具。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/ExplosiveCoderflome/AI-Novel-Writing-Assistant" target="_blank" rel="noreferrer">ExplosiveCoderflome/AI-Novel-Writing-Assistant</a><small>★3,899 · 2026-12-27</small></td>
+          <td><span class="pill-block">AGPL-3.0</span></td>
+          <td>TypeScript（桌面）</td>
+          <td>世界观 / 写法引擎 / RAG / 整本生产工作流的分层与命名，可用来对照自己的模块划分。</td>
+          <td><b>禁止复制代码</b>。只允许读架构后用自己的实现。<span class="small">AGPL 传染性最强。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/EthanYoQ/Pagekin" target="_blank" rel="noreferrer">EthanYoQ/Pagekin</a><small>★3,576 · 2026-12-27</small></td>
+          <td><span class="pill-warn">GPL-3.0</span></td>
+          <td>TypeScript（Windows/macOS）</td>
+          <td>「章节蓝图 + 人物 + 伏笔」的编辑交互与界面组织（适合截图对照，不适合读码）。</td>
+          <td><b>禁止复制代码</b>。仅交互参考。</td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/saga-soft/novelWriter" target="_blank" rel="noreferrer">saga-soft/novelWriter</a><small>★3,299 · 2026-12-22</small></td>
+          <td><span class="pill-warn">GPL-3.0</span></td>
+          <td>Python + Qt</td>
+          <td>纯文本工程的项目/章节/场景组织方式（成熟的「写作 IDE」信息架构）。</td>
+          <td>仅产品形态参考；Qt 技术栈不可复用。</td>
+        </tr>
+      </table>
+
+      <div class="callout">
+        <strong>方向一判断：</strong>没有可直接嵌入的 React 组件或库。可复用的只有三样——<b>状态卡模型</b>（oh-story）、<b>分层规划 + 版本/过期标记</b>（AI_Novel）、<b>机械审读清单</b>（chinese-novelist-skill）。其余是产品对照，不进代码。
+      </div>
+    </section>
+
+    <!-- ============ 3 ============ -->
+    <section id="d2">
+      <h2><span class="num">03</span>方向二：长文分段生成编排</h2>
+      <p class="lede">这是本设计最薄弱、也最该借的一环：上下文怎么装配、失败怎么重试、刷新后怎么续跑。</p>
+
+      <table>
+        <tr><th style="width:23%">仓库 / 活跃度</th><th style="width:9%">许可证</th><th style="width:9%">技术栈</th><th style="width:34%">值得借鉴的具体点</th><th style="width:25%">接入成本与风险</th></tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/kele-tao/AI_Novel" target="_blank" rel="noreferrer">kele-tao/AI_Novel</a><small>★261 · 2026-12-23</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>Python + SQLite</td>
+          <td>本方向的首选参考。除了第 2 章的规划与版本，它的 <b>context assembly</b> 明确写了「计划链 + 相关性切片圣经 + 最近章节全文 + FTS 旧文检索，各自 token 预算，<b>取代首尾截断</b>」——这正好对应现有 <code>AIPanel</code> 的 <code>tail(text, 4000)</code> / <code>clip(text, 8000)</code> 硬伤。</td>
+          <td>中（需要移植成前端纯函数 + IDB 查询）。<br /><span class="small">风险：FTS 换到浏览器要自己实现倒排或退化为关键词过滤；不要为短篇引入向量库。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/winkxiaoxing/WinkNovel" target="_blank" rel="noreferrer">winkxiaoxing/WinkNovel</a><small>★522 · 2026-12-25</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>JavaScript</td>
+          <td>「问卷立项 → 大纲规划 → 多智能体按章写作 + 世界状态维护」的流程切分；把「世界状态」作为每章输入/输出的显式产物。</td>
+          <td>低。<br /><span class="small">风险：多智能体对单篇 MVP 是过度设计，只取「状态维护」一点。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/lujih/webnovel-writer-opencode" target="_blank" rel="noreferrer">lujih/webnovel-writer-opencode</a><small>★235 · 2026-12-26</small></td>
+          <td><span class="pill-warn">GPL-3.0</span></td>
+          <td>Python</td>
+          <td>面向 200 万字连载的「遗忘 / 幻觉」治理思路：分层记忆 + 检索 + 章前检查。</td>
+          <td>只读思路，<b>禁止复制与改写其 prompt</b>。</td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/huihuijiangqiang/moshu" target="_blank" rel="noreferrer">huihuijiangqiang/moshu</a><small>★71 · 2026-12-27</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>Python</td>
+          <td>「一致性守卫 + 章纲 + RAG + 自然化审查」的模块命名与职责边界，可对照自己的 <code>compliance/*</code> 是否混入了生成逻辑。</td>
+          <td>低。模块划分参考。</td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/zhennan1/NstAgent" target="_blank" rel="noreferrer">zhennan1/NstAgent</a><small>★13 · 2026-12-18</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>Python（论文实现）</td>
+          <td>「叙事状态追踪」的学术拆解：把状态定义成可增量更新、可校验的结构，而不是一段自由文本摘要。</td>
+          <td>中。读论文/代码提炼字段即可，不必跑。</td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/Qianyue-Wang1/NAACL-25-DOME-story-generation" target="_blank" rel="noreferrer">Qianyue-Wang1/DOME</a><small>★4 · 2026-03-16</small></td>
+          <td><span class="pill-none">无 LICENSE</span></td>
+          <td>Python（论文实现）</td>
+          <td>「动态分层大纲 + 记忆增强」的论文思路：大纲随写作滚动细化。</td>
+          <td>只能读思想；代码与文本均不可复制。</td>
+        </tr>
+      </table>
+
+      <h3>3.1 借鉴后的分段编排（落到本设计的字段）</h3>
+      <p>把 AI_Novel 的「计划链 + 预算装配 + 修复式解析」压成短篇版本，核心是<b>每次调用前显式分配 token 预算</b>，而不是把全文 <code>clip</code> 进去：</p>
+      <pre><code>segment 任务的输入装配（示例预算，按 maxTokens=2048 估算）
+┌─────────────────────────────┬──────────┐
+│ 系统提示 + 风格约束          │ ~300 tok │
+│ 本章 beat（目标/转折/字数）  │ ~350 tok │
+│ 状态卡切片（只取相关项）     │ ~450 tok │
+│ 前文 tail（末段原文）        │ ~1200 tok│
+│ 本章禁用项（重复桥段/口头禅）│ ~200 tok │
+├─────────────────────────────┼──────────┤
+│ 输入合计                     │ ~2500 tok│
+│ 输出目标                     │ 1200–1600 字 │
+└─────────────────────────────┴──────────┘
+装配规则：状态卡按"出场人物 + 活跃伏笔 + 下一章承诺"过滤，
+         不把整张卡塞进每一次调用（oh-story 明确这么做）。</code></pre>
+
+      <h3>3.2 失败重试与续跑：已有设计 vs 开源做法</h3>
+      <table>
+        <tr><th style="width:20%">能力</th><th style="width:38%">现有设计</th><th style="width:42%">开源可借鉴的加厚点</th></tr>
+        <tr>
+          <td>重试</td>
+          <td>rate_limit / 5xx / timeout / network 指数退避 1s→3s→9s；auth 不重试</td>
+          <td>AI_Novel 把「结构化输出解析失败」也纳入重试，但有<b>次数上限</b>并记录 repair 次数；解析失败不重掷整段，而是带错误信息做一次修复请求。</td>
+        </tr>
+        <tr>
+          <td>续跑</td>
+          <td>running 刷新后改判 interrupted，从下一段开始</td>
+          <td>补 <code>ownerTabId</code> + <code>heartbeatAt</code>：心跳超时（如 30s）才判中断，避免多标签页误判；对应 AI_Novel 的 lease / heartbeat。</td>
+        </tr>
+        <tr>
+          <td>幂等</td>
+          <td>spec 相同且有 succeeded 结果则复用</td>
+          <td>再记 <code>specHash</code>（prompt 版本 + 模型 + 参数 + 输入摘要），换模型或改 prompt 时自动失效，避免「假复用」。</td>
+        </tr>
+        <tr>
+          <td>失败产物</td>
+          <td>章节状态 failed，可重试</td>
+          <td>明确「失败不写占位正文」：AI_Novel 的做法是失败只落错误码，不碰原文；否则重试时容易把占位当上下文。</td>
+        </tr>
+        <tr>
+          <td>版本</td>
+          <td>P2 才做章节快照</td>
+          <td>建议提前到 P1：重生成会覆盖原文，没有快照就无法对比与回滚；AI_Novel 把它做成不可变版本 + diff。</td>
+        </tr>
+      </table>
+
+      <div class="callout warn">
+        <strong>方向二结论：</strong>编排层不需要引入任何库，需要的是<b>把「上下文装配」从字符串拼接升级为带预算的函数</b>，并把「解析失败」当成一等错误处理。这两点是 P1 质量的分水岭，比换模型更能提升成稿可用率。
+      </div>
+    </section>
+
+    <!-- ============ 4 ============ -->
+    <section id="d3">
+      <h2><span class="num">04</span>方向三：内容合规与侵权检测</h2>
+      <p class="lede">分四块看：敏感词、文本相似度、AI 生成内容标识、平台格式规则。前三块有开源可借，第四块只能自建。</p>
+
+      <h3>4.1 中文敏感词 / 违禁词</h3>
+      <table>
+        <tr><th style="width:23%">仓库 / 活跃度</th><th style="width:9%">许可证</th><th style="width:9%">技术栈</th><th style="width:34%">值得借鉴的具体点</th><th style="width:25%">接入成本与风险</th></tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/ZhelinCheng/word-guard" target="_blank" rel="noreferrer">ZhelinCheng/word-guard</a><small>★263 · 2025-10-11 · npm: <code>mint-filter@4.0.3</code></small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>TypeScript，Aho–Corasick，CJS + ESM 双产物，<b>0 运行时依赖</b>，解包 41.4KB</td>
+          <td>API 极简：<code>add / delete / filter / verify</code>；<code>filter</code> 返回命中词与替换后的文本，<code>verify</code> 只判定；README 给了与 DFA 的性能对比。浏览器与 Node 通用。</td>
+          <td><b>唯一的「直接引入依赖」候选</b>。成本：改 <code>package.json</code> + 在 <code>rules.ts</code> 里封装。<br /><span class="small">风险：违反当前「零新增运行时依赖」验收项；需在团队层面做一次显式决策。词库仍需自建。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/houbb/sensitive-word" target="_blank" rel="noreferrer">houbb/sensitive-word</a><small>★6,141 · 2026-03-23</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>Java，DFA</td>
+          <td><b>词条模型</b>最值得抄：标签分类（色情/暴恐/广告…）、分级（block / warn）、白名单、跳过词、繁简与变体归一。这比「一个 flat 数组」可解释得多，直接对应设计里的 <code>blockedTerms / warnTerms</code>。</td>
+          <td>不能直接用（Java）。只借数据模型与匹配策略，前端用 TS 重写。<span class="small">风险：词表本身有授权问题，不要打包它的内置词库。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/fighting41love/funNLP" target="_blank" rel="noreferrer">fighting41love/funNLP</a><small>★85,272 · 2024-05-10</small></td>
+          <td><span class="pill-none">无 LICENSE</span></td>
+          <td>Python / 资源集合</td>
+          <td>分类目录（敏感词、停用词、反动词表、繁简转换、拆字词典）可作为「词表该分几类」的清单。</td>
+          <td><b>禁止复制词表与文件</b>：无许可证 + 多来源拼装。<span class="small">星最多，也最危险。</span></td>
+        </tr>
+      </table>
+
+      <h3>4.2 文本相似度 / 查重</h3>
+      <table>
+        <tr><th style="width:23%">仓库 / 活跃度</th><th style="width:9%">许可证</th><th style="width:9%">技术栈</th><th style="width:34%">值得借鉴的具体点</th><th style="width:25%">接入成本与风险</th></tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/seomoz/simhash-cpp" target="_blank" rel="noreferrer">seomoz/simhash-cpp</a><small>★137 · 2023-02-14</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>C++</td>
+          <td>SimHash 做<b>近重复召回</b>：海明距离阈值分桶，避免两两比较。适合「自有作品库」上量后（P2）先把候选缩到个位数，再用 Jaccard/LCS 精算。</td>
+          <td>算法参考，不引入。前端实现 64-bit simhash 约 60 行。<span class="small">风险：短篇 5000 字用段落级 Jaccard 已够；过早优化无收益。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/yanyiwu/simhash" target="_blank" rel="noreferrer">yanyiwu/simhash</a><small>★1,167 · 2026-07-20</small></td>
+          <td><span class="pill-none">无 LICENSE</span></td>
+          <td>C++（中文分词 + simhash）</td>
+          <td>中文场景下的分词 → 特征加权 → 指纹流程。</td>
+          <td>只读思路，禁止复制。</td>
+        </tr>
+        <tr>
+          <td colspan="5" class="small">
+            结论：<b>相似度应自研</b>。设计已定「3-gram Jaccard + 最长公共子串、段落级定位、quote + occurrence 重定位」，这套对 5000 字短篇足够，且纯函数易单测。开源实现多为 Python/C++，引入反而增加构建负担。全网查重不在范围内（也没有免费合规的数据源）。
+          </td>
+        </tr>
+      </table>
+
+      <h3>4.3 AI 生成内容标识（GB 45438-2025）</h3>
+      <p>这是设计里最容易被忽略、但监管风险最高的一块。当前 <code>aiDisclosure: 'declared' | 'undeclared' | 'partial'</code> 只是三态开关，不足以支撑「显式标识 + 隐式元数据 + 生成记录」三层举证。</p>
+
+      <table>
+        <tr><th style="width:23%">仓库 / 活跃度</th><th style="width:9%">许可证</th><th style="width:9%">技术栈</th><th style="width:34%">值得借鉴的具体点</th><th style="width:25%">接入成本与风险</th></tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/JavaerGe/lmmAI4j-web" target="_blank" rel="noreferrer">JavaerGe/lmmAI4j-web</a><small>★0 · 2026-06-02</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>TypeScript（Web 平台）</td>
+          <td>直接面向《标识办法》的 Web 端实现：<b>隐式标识（元数据）与显式标识</b>两条链路的字段与流程。技术栈与本项目最接近，是最值得对照的一个。</td>
+          <td>低（读字段映射）。<span class="small">风险：0★，未经验证；字段以标准原文为准，不要照抄它的常量名。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/feely0208/dsh-ai-label-stamp" target="_blank" rel="noreferrer">feely0208/dsh-ai-label-stamp</a><small>★0 · 2026-11-23</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>JavaScript</td>
+          <td>给 docx / png / txt 写入 GB 45438 隐式标识元数据（AIGC 关键词 + 要素）。<b>txt 导出</b>的写法可直接参考：TXT 没有标准元数据容器，只能在文首/文尾写显式声明，并在备份 JSON 里存隐式记录。</td>
+          <td>低。<span class="small">风险：同样是 0★ 新仓库；TXT 方案属于工程折中，不是标准做法。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/StarPluckerZ/AigcTotal" target="_blank" rel="noreferrer">StarPluckerZ/AigcTotal</a><small>★0 · 2026-12-26</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>C#</td>
+          <td>强制国标的「解析 / 校验 / 取证」实现，可当字段字典与校验清单看。</td>
+          <td>只读（C#）。</td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/dualeai/c2patxt" target="_blank" rel="noreferrer">dualeai/c2patxt</a><small>★6 · 2026-12-22</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>Python</td>
+          <td>把 C2PA Content Credentials 嵌进纯文本（Unicode 隐藏字符），是「文本可验证来源」的前沿尝试。</td>
+          <td>P2 观察，不建议 P1。<span class="small">风险：零宽字符会被平台清洗、也会污染字数统计与复制粘贴；与「一句一行」导出冲突。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/contentauth/c2pa-js-legacy" target="_blank" rel="noreferrer">contentauth/c2pa-js-legacy</a><small>★99 · 2025-11-07</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>TypeScript</td>
+          <td>官方 JS SDK（已 legacy），主要面向图片/音视频的 provenance 展示与校验。</td>
+          <td>文本场景不适用。<span class="small">风险：C2PA 生态以媒体为主，TXT 无容器，投入产出比低。</span></td>
+        </tr>
+      </table>
+
+      <div class="callout danger">
+        <strong>合规红线（必须写进产品约束）：</strong>调研中大量项目主打「去 AI 味 / 过朱雀检测 / 降 AI 率」。<b>本产品不得实现「规避 AIGC 检测」或「去除标识」功能</b>——《标识办法》要求的是主动标识，规避检测与监管方向相反，会直接放大平台与法律风险。<b>「去 AI 味」只能定位为文风自然化（句式、口头禅、翻译腔），且导出默认带声明、不可静默关闭。</b>
+      </div>
+
+      <h3>4.4 建议的标识数据模型（替代三态字段）</h3>
+      <pre><code>type AiDisclosure = {
+  explicit: {              // 显式标识：读者可见
+    declared: boolean      // 导出是否写入声明段
+    text: string           // "本文由 AI 辅助生成并经人工审校。"
+    position: 'head' | 'tail'
+  }
+  implicit: {              // 隐式标识：随文件/备份携带
+    provider: string       // 生成服务提供者（用户自配，可为空）
+    contentId: string      // 内容编号（本地生成 uuid）
+    generatedAt: number
+    model: string
+    promptVersion: string
+  }
+  record: {                // 生成记录：举证用
+    aiAssistedChapters: number
+    totalChapters: number
+    reviewedBy: 'human' | 'none'
+  }
+}
+// 字段名以 GB 45438-2025 原文与平台规则为准；此处只表达分层，不锁定常量。</code></pre>
+    </section>
+
+    <!-- ============ 5 ============ -->
+    <section id="d4">
+      <h2><span class="num">05</span>方向四：浏览器端本地存储与任务队列</h2>
+      <p class="lede">结论偏保守：现有「薄封装 + 单例队列」方向是对的，开源只用来校准 API 形状与迁移细节。</p>
+
+      <table>
+        <tr><th style="width:23%">仓库 / 活跃度</th><th style="width:9%">许可证</th><th style="width:9%">技术栈</th><th style="width:34%">值得借鉴的具体点</th><th style="width:25%">接入成本与风险</th></tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/dexie/Dexie.js" target="_blank" rel="noreferrer">dexie/Dexie.js</a><small>★14,728 · 2026-12-25</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>TypeScript，0 依赖，解包约 3.1MB</td>
+          <td>① <code>version(n).stores({...}).upgrade(tx =&gt; ...)</code> 的<b>逐级迁移</b>写法；② 复合索引 <code>[workId+index]</code> 的声明方式；③ 事务与 <code>liveQuery</code> 的订阅语义；④ 统一的 <code>DexieError</code> 分类（QuotaExceeded / Version / Blocked）。</td>
+          <td>不建议引入（体积与「薄封装」目标不符）。照它的迁移与错误分类写自己的 <code>db.ts</code> 即可。<span class="small">风险：自研 <code>onupgradeneeded</code> 容易漏版本分支，必须写迁移测试。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/jakearchibald/idb" target="_blank" rel="noreferrer">jakearchibald/idb</a><small>★7,460 · 2026-10-06</small></td>
+          <td><span class="pill-ok">ISC</span></td>
+          <td>TypeScript，0 依赖，解包 80.7KB</td>
+          <td>把 IDBRequest 包成 Promise 的最小实现；事务类型推导与 <code>unwrap</code> 错误处理。是「自研 db.ts」最好的对照源码。</td>
+          <td>若自研的 Promise 包装反复出错，可作为<b>备选依赖</b>（ISC 兼容）。<span class="small">风险：它只管包装，不管仓储与迁移，仍要自己写 repo。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/bunchtogether/battery" target="_blank" rel="noreferrer">bunchtogether/battery</a><small>★3 · 2022-02-15（长期未更新）</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>JavaScript（IndexedDB 持久队列）</td>
+          <td>队列语义最贴需求：<b>每类 job 注册 handler</b>、job 完成后跑 cleanup、执行中可 abort、持久化后重启可 dequeue。正好是本设计 <code>jobs/runner.ts</code> 的形状。</td>
+          <td>不引入（停更、3★）。抄语义：<code>register(kind, handler)</code> + <code>cleanup</code> + <code>AbortController</code>。<span class="small">风险：它的重试与并发很弱，别指望。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/sindresorhus/p-queue" target="_blank" rel="noreferrer">sindresorhus/p-queue</a><small>★4,310 · 2026-10-16</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>TypeScript，0 依赖，解包 101KB</td>
+          <td><code>concurrency</code> / <code>pause</code> / <code>start</code> / <code>onIdle</code> / 优先级 / <code>AbortSignal</code> 的 API 设计，以及「并发上限 + 队列空闲」的语义。</td>
+          <td>P1 不需要（自研 30 行足够）；P2 若加优先级/限流再考虑。<span class="small">风险：10.x 为 ESM-only，需确认 Vite 构建链兼容。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/pubkey/broadcast-channel" target="_blank" rel="noreferrer">pubkey/broadcast-channel</a><small>★2,005 · 2026-11-28</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>JavaScript</td>
+          <td>多标签页消息广播（含降级策略）。与 <code>navigator.locks</code> 互补：locks 选主，广播通知其他标签页刷新任务快照。</td>
+          <td>P2 可选。<span class="small">风险：大多数现代浏览器已有原生 BroadcastChannel，引入意义有限。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/localForage/localForage" target="_blank" rel="noreferrer">localForage</a><small>★25,787 · 2024-07-30（长期未更新）</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>JavaScript</td>
+          <td>仅作「key-value 抽象」的历史参考；它没有索引与结构化查询，不适合作品/章节模型。</td>
+          <td>不适用。<span class="small">风险：容易把 IDB 用成 localStorage，回到全量读写。</span></td>
+        </tr>
+      </table>
+
+      <h3>5.1 「后台续跑」的现实边界（必须写进产品文案）</h3>
+      <ul>
+        <li><b>关页面即停</b>：没有常驻进程，任务只能在同一标签页内推进；Service Worker 的 Background Sync 只保证「有网时重放请求」，不保证长任务持续执行，且各浏览器实现差异大。</li>
+        <li><b>休眠节流</b>：后台标签页的定时器会被降频到分钟级，轮询式队列会「看起来卡住」。用事件驱动（fetch 流回调）而非 <code>setInterval</code> 推进。</li>
+        <li><b>多标签页</b>：<code>navigator.locks.request('davinci-jobs', { ifAvailable: true })</code> 选主 + <code>ownerTabId</code> 落库，才能让另一个标签页显示「由其他标签页执行」而不是重复计费。</li>
+        <li><b>结论</b>：设计里「接受单次会话内完成批量」的判断是对的；不要为了「关页面继续跑」引入 <code>/api/jobs</code> 或服务端落库，那会破坏纯本地承诺。</li>
+      </ul>
+    </section>
+
+    <!-- ============ 6 ============ -->
+    <section id="d5">
+      <h2><span class="num">06</span>方向五：面向中文网文的题材与提示词工程</h2>
+      <p class="lede">这个方向仓库最多、水分也最大。可复用的是「结构、检查项、状态卡」，不是 prompt 文案。</p>
+
+      <table>
+        <tr><th style="width:23%">仓库 / 活跃度</th><th style="width:9%">许可证</th><th style="width:9%">技术栈</th><th style="width:34%">值得借鉴的具体点</th><th style="width:25%">接入成本与风险</th></tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/tianyayu6/fanqie-hit-short-story" target="_blank" rel="noreferrer">tianyayu6/fanqie-hit-short-story</a><small>★55 · 2026-06-17</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>Skill 文档集（无代码依赖）</td>
+          <td><b>唯一明确面向「番茄短篇」的候选</b>：核心梗 → 爆款大纲 → 标题/导语 → 12000 字以上正文 → 编辑审稿改稿 → 去 AI 味 → <b>一句一行终稿</b>。它把「短篇」的篇幅、节奏、标题导语、排版单独建模，正好补上本设计偏「通用短篇」的空白。</td>
+          <td>低（拆流程与检查项，重写 prompt）。<span class="small">风险：55★、单人维护，质量未验证；prompt 原文受版权，不能整段复制。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/LAY-lgtm/novel-writing-framework" target="_blank" rel="noreferrer">LAY-lgtm/novel-writing-framework</a><small>★290 · 2026-05-31</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>方法论文档（Markdown）</td>
+          <td>从 500+ 章实战提炼的「大纲设计 → 逐章写作 → 质量控制 → 平台优化 → 去 AI 味 → 变现」，明确<b>同时支持番茄与起点</b>。其中的「质量门禁」清单可直接改写成 P1 的导出前校验项。</td>
+          <td>低。<span class="small">风险：文档型内容，方法论强、可执行性弱；别当规范。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/WindXRan/fanqie-radar" target="_blank" rel="noreferrer">WindXRan/fanqie-radar</a><small>★45 · 2026-09-07</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>Python（MCP Server + 看板）</td>
+          <td>① 榜单快照的数据模型（book_id / 标题 / 作者 / 品类 / 在读 / 状态 / 章节数）与<b>采集时间、来源备注</b>；② 「六维仿写选书评分」把「什么值得仿」变成可解释的加权分；③ 明确的三条红线：不内置正文、不提供整本下载、MCP 不返回简介全文。</td>
+          <td>只借模型与评分维度。<b>其内置采集器与设计「不抓取任何平台榜单」冲突，禁止接入。</b><span class="small">风险：抓取有 ToS 与法律风险，这也正是设计选择手动录入的原因。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/tance-mang/chinese-webnovel-skills" target="_blank" rel="noreferrer">tance-mang/chinese-webnovel-skills</a><small>★201 · 2026-12-22</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>JavaScript（Skill 包，23 个技能）</td>
+          <td>技能目录的组织方式（开篇 / 拆文 / 续写 / 审稿 / 去 AI 味），可作为 <code>prompts/</code> 目录拆分与「提示词版本号」的参照。</td>
+          <td>低。<span class="small">风险：技能数量堆叠，缺少统一状态模型。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/zenstory-ai/oh-story" target="_blank" rel="noreferrer">zenstory-ai/oh-story</a><small>★9,951 · 2026-12-27</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>JavaScript</td>
+          <td>除状态卡外，它的「去 AI 味」是<b>先跑句式扫描再按语境改</b>（不是直接让模型「写得更像人」），这个「先检测后改写」的两段式比一次性 prompt 稳定得多。</td>
+          <td>低。<span class="small">风险：检测规则偏个人经验，缺少可解释阈值。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/fengxingxuerong/quaiwei" target="_blank" rel="noreferrer">fengxingxuerong/quaiwei</a><small>★7 · 2026-12-26</small></td>
+          <td><span class="pill-ok">MIT</span></td>
+          <td>TypeScript，<b>0 依赖</b>，纯本地确定性引擎</td>
+          <td>「不联网、不新增事实」的<b>确定性规则引擎</b>（纯 TS、默认离线）——把「改写」拆成可逐条解释的规则，而不是再调一次模型。这套思路适合做成 P1 的「本地文风体检」，与合规规则共用一套 <code>Finding</code> 结构（具体规则维度需读码确认）。</td>
+          <td>低（读规则维度，自研实现）。<span class="small">风险：其价值宣称是「像人写的」，需严格限定用途，不能变成规避检测。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/geyadawang-boop/humanize-writing" target="_blank" rel="noreferrer">geyadawang-boop/humanize-writing</a><small>★31 · 2026-12-26</small></td>
+          <td><span class="pill-ok">Apache-2.0</span></td>
+          <td>Python</td>
+          <td>中英改稿的分层策略（去模板化、保留作者文风、不新增事实）。</td>
+          <td>低。<span class="small">风险：Python 实现，需重写。</span></td>
+        </tr>
+        <tr>
+          <td class="repo"><a href="https://github.com/mahaonanStart/novel-anti-ai-polish" target="_blank" rel="noreferrer">mahaonanStart/novel-anti-ai-polish</a><small>★84 · 2026-12-06</small></td>
+          <td><span class="pill-none">NOASSERTION</span></td>
+          <td>Python</td>
+          <td>宣称基于 650 部网文统计的语言模型做本地体检。</td>
+          <td><b>按不可用处理</b>（许可未识别），且其目标含「过朱雀检测」，与本产品合规方向冲突。</td>
+        </tr>
+      </table>
+
+      <div class="callout">
+        <strong>方向五判断：</strong>真正有工程价值的是三份「清单」——<b>短篇结构清单</b>（fanqie-hit-short-story）、<b>质量门禁清单</b>（novel-writing-framework）、<b>去 AI 味检查维度</b>（oh-story / quaiwei）。把它们沉淀进 <code>prompts/</code> 与 <code>rulepack</code>，比收藏一堆 prompt 更有用。
+      </div>
+    </section>
+
+    <!-- ============ 7 ============ -->
+    <section id="adopt">
+      <h2><span class="num">07</span>采纳清单（按优先级）</h2>
+      <p class="lede">三类：借鉴思路（读，不复制）/ 直接引入依赖（进 package.json）/ 自研。对应 P0 / P1 / P2。</p>
+
+      <h3>7.1 P0 · 地基（不暴露新功能）</h3>
+      <table>
+        <tr><th style="width:7%">编号</th><th style="width:31%">事项</th><th style="width:12%">类别</th><th style="width:22%">来源</th><th style="width:28%">验收 / 影响面</th></tr>
+        <tr><td>P0-1</td><td>IDB 逐级迁移 + 复合索引 + 统一 StorageError（quota / blocked / version）</td><td><span class="pill-ok">借鉴</span></td><td>Dexie、idb</td><td>迁移测试：从 v0 空库、v1 旧库升到 v2 均成功；隐私模式下降级提示不崩溃</td></tr>
+        <tr><td>P0-2</td><td><code>db.ts / repo.ts</code>：open / transaction / get / put / query 薄封装</td><td><span class="pill-warn">自研</span></td><td>—（对照 idb 的 Promise 包装）</td><td>7 个 store 增删查；1 万次 putChapter 无泄漏</td></tr>
+        <tr><td>P0-3</td><td>队列单例：<code>register(kind, handler)</code> + cleanup + AbortController + 快照订阅</td><td><span class="pill-ok">借鉴</span></td><td>battery</td><td>组件卸载后任务继续；取消立即生效且不回写 state</td></tr>
+        <tr><td>P0-4</td><td>「零新增运行时依赖」是否松动 —— <b>一次性决策并写进 ADR</b></td><td><span class="pill-warn">决策</span></td><td>—</td><td>若松动，只允许 1 个 MIT/ISC 依赖，且必须有体积与产物体检</td></tr>
+        <tr><td>P0-5</td><td>纯函数骨架：similarity / format / cost / ranking</td><td><span class="pill-warn">自研</span></td><td>—</td><td>各 ≥3 单测；不依赖浏览器 API</td></tr>
+      </table>
+
+      <h3>7.2 P1 · 单篇 MVP</h3>
+      <table>
+        <tr><th style="width:7%">编号</th><th style="width:31%">事项</th><th style="width:12%">类别</th><th style="width:22%">来源</th><th style="width:28%">验收 / 影响面</th></tr>
+        <tr><td>P1-1</td><td><b>上下文预算装配</b>：替代 <code>tail(4000)</code> / <code>clip(8000)</code>，按系统/大纲/状态卡/前文/禁用项分配 token</td><td><span class="pill-ok">借鉴</span></td><td>AI_Novel</td><td>5000 字成稿 4–6 段，段间读首尾 50 字无断裂；单段失败只重跑 1 个请求</td></tr>
+        <tr><td>P1-2</td><td>结构化输出：schema 校验 + <b>有界修复重试</b> + 记录 repair 次数</td><td><span class="pill-ok">借鉴</span></td><td>AI_Novel、parseMaterials 现状</td><td>选题/大纲 JSON 解析成功率 ≥95%，失败可见可重试</td></tr>
+        <tr><td>P1-3</td><td><b>状态卡模型</b>：位置 / 约束 / 伏笔账本 / 下一章承诺 / 作者真相与读者已知</td><td><span class="pill-ok">借鉴</span></td><td>oh-story、NovelClaw</td><td>每段生成只注入相关切片；人物不「未卜先知」</td></tr>
+        <tr><td>P1-4</td><td>机械审读清单：节奏突变、人物断档、口头禅、重复段落、空节</td><td><span class="pill-ok">借鉴</span></td><td>chinese-novelist-skill</td><td>并入合规报告的「format」维度，全部可定位</td></tr>
+        <tr><td>P1-5</td><td>番茄短篇结构 + 一句一行排版 + 标题/导语校验</td><td><span class="pill-ok">借鉴</span></td><td>fanqie-hit-short-story、novel-writing-framework</td><td>导出预览通过；字数与 <code>countChars</code> 一致</td></tr>
+        <tr><td>P1-6</td><td><b>敏感词匹配</b>：Aho–Corasick + 分级 + 白名单 + 变体归一</td><td><span class="pill-ok">引入</span> 或 <span class="pill-warn">自研</span></td><td>word-guard（MIT）与 houbb 的词条模型</td><td>若引入：<code>mint-filter@4.0.3</code>（0 依赖 / 41KB）；若自研：trie ≤100 行 + 单测</td></tr>
+        <tr><td>P1-7</td><td>相似度：段落级 3-gram Jaccard + LCS + quote/occurrence 定位</td><td><span class="pill-warn">自研</span></td><td>（simhash 留到 P2）</td><td>阈值 warn 0.25 / block 0.45；≥3 单测</td></tr>
+        <tr><td>P1-8</td><td><b>AI 标识</b>：显式声明 + 隐式元数据 + 生成记录；导出默认带声明</td><td><span class="pill-ok">借鉴</span></td><td>lmmAI4j-web、dsh-ai-label-stamp</td><td>每条 finding 报告可追溯 model / promptVersion / 时间</td></tr>
+        <tr><td>P1-9</td><td>章节「生成前快照」提前到 P1</td><td><span class="pill-ok">借鉴</span></td><td>AI_Novel 不可变版本</td><td>重生成后可对比/回滚；失败不写占位</td></tr>
+      </table>
+
+      <h3>7.3 P2 · 批量与运营化</h3>
+      <table>
+        <tr><th style="width:7%">编号</th><th style="width:31%">事项</th><th style="width:12%">类别</th><th style="width:22%">来源</th><th style="width:28%">验收 / 影响面</th></tr>
+        <tr><td>P2-1</td><td>simhash 指纹做自有作品库的候选召回，再精算相似度</td><td><span class="pill-ok">借鉴</span></td><td>seomoz/simhash-cpp</td><td>50 篇作品两两比较 &lt;200ms</td></tr>
+        <tr><td>P2-2</td><td>任务 lease / heartbeat / 重启恢复；<code>ownerTabId</code> 落库</td><td><span class="pill-ok">借鉴</span></td><td>AI_Novel、battery</td><td>双标签页只有一个执行；崩溃后从首个未完成步骤续跑</td></tr>
+        <tr><td>P2-3</td><td>榜单评分维度（六维加权）用于「手动录入」的选题排序</td><td><span class="pill-ok">借鉴</span></td><td>fanqie-radar</td><td>不接采集器；评分可解释、可关闭</td></tr>
+        <tr><td>P2-4</td><td>并发/优先级队列；必要时引入 p-queue</td><td><span class="pill-ok">条件引入</span></td><td>p-queue（MIT）</td><td>并发 2、暂停/继续/取消、超成本暂停</td></tr>
+        <tr><td>P2-5</td><td>人物卡 / 关系图谱 / 时间线</td><td><span class="pill-ok">借鉴</span></td><td>51mazi、AI_Novel 故事圣经</td><td>与状态卡共用一份数据，不新建第二套真相</td></tr>
+        <tr><td>P2-6</td><td>多标签页快照广播</td><td><span class="pill-ok">条件引入</span></td><td>broadcast-channel</td><td>仅在需要实时同步 UI 时引入；否则用 storage 事件</td></tr>
+      </table>
+
+      <h3>7.4 明确不采纳</h3>
+      <table>
+        <tr><th style="width:30%">对象</th><th style="width:70%">原因</th></tr>
+        <tr><td>GPL / AGPL 项目的代码与 prompt</td><td>许可证传染，与「后续开源」不兼容；只能读思路。</td></tr>
+        <tr><td>funNLP 及相关无许可证词表</td><td>无 LICENSE + 数据来源不可考，复制即侵权风险。</td></tr>
+        <tr><td>fanqie-radar 的采集器 / 任何榜单爬虫</td><td>违反设计「不抓取任何平台榜单」红线，且有 ToS 风险。</td></tr>
+        <tr><td>「过朱雀 / 降 AI 率 / 去标识」能力</td><td>与《标识办法》方向相反，监管与平台双重风险。</td></tr>
+        <tr><td>Electron / Tauri 桌面壳、向量数据库、状态管理库</td><td>破坏纯本地 Web 形态与零依赖目标；P1 无收益。</td></tr>
+      </table>
+    </section>
+
+    <!-- ============ 8 ============ -->
+    <section id="revise">
+      <h2><span class="num">08</span>对现有设计文档的六条修正建议</h2>
+      <p class="lede">不改骨架，只加厚四处：状态、上下文、版本、标识。</p>
+
+      <table>
+        <tr><th style="width:5%">#</th><th style="width:26%">现状</th><th style="width:38%">建议</th><th style="width:31%">为什么（来自调研）</th></tr>
+        <tr>
+          <td>1</td>
+          <td><code>StoryState = { characters, timeline, openThreads }</code></td>
+          <td>升级为「状态卡」：位置（章/故事时间/地点）、长期约束、<b>伏笔账本</b>（id/埋设章/回收章/优先级/状态）、下一章承诺、<b>作者真相 vs 读者已知</b>；生成时按相关性切片注入。</td>
+          <td>oh-story 的实战结论：整张卡塞进 prompt 会挤占输出预算，且「读者已知」不分离会导致角色未卜先知。</td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td>默认 5000 字、4–6 段</td>
+          <td>篇幅档位改为 3000 / 5000 / 8000 / 12000；段数随档位公式化（每段 900–1200 字）。</td>
+          <td>番茄短篇爆款的实际口径在 12000 字以上（fanqie-hit-short-story）。5000 字更像「知乎短篇」，直接决定分段数与成本预估。</td>
+        </tr>
+        <tr>
+          <td>3</td>
+          <td><code>Job.status</code> 有 interrupted，但无判定依据</td>
+          <td>加 <code>ownerTabId</code> / <code>heartbeatAt</code> / <code>specHash</code>；心跳 30s 超时才判中断；specHash 变化使幂等缓存失效。</td>
+          <td>AI_Novel 的 lease/heartbeat 与 battery 的持久队列都在解决「谁在跑、跑到哪」；否则多标签页会重复计费。</td>
+        </tr>
+        <tr>
+          <td>4</td>
+          <td>章节快照放到 P2</td>
+          <td>提前到 P1：每次生成前自动快照，失败不写占位。</td>
+          <td>重生成覆盖是不可逆的；AI_Novel 把不可变版本列为基础能力，成本只是一个 store。</td>
+        </tr>
+        <tr>
+          <td>5</td>
+          <td><code>aiDisclosure</code> 三态</td>
+          <td>改为 <code>{ explicit, implicit, record }</code> 三层结构（见 4.4），导出默认显式声明，关闭需二次确认。</td>
+          <td>《标识办法》+ GB 45438-2025 要求可举证；三态布尔无法回答「谁生成、何时、用什么模型、是否人工审校」。</td>
+        </tr>
+        <tr>
+          <td>6</td>
+          <td>报告记录 <code>rulepackVersion</code> / <code>promptVersion</code></td>
+          <td>再补「词库来源与授权说明」字段，并在设置页展示。</td>
+          <td>合规报告的举证链需要说明规则来源；同时提醒团队不要打包来源不明的词表。</td>
+        </tr>
+      </table>
+
+      <div class="callout warn">
+        <strong>不建议改的：</strong>hash 路由、模块级队列单例 + <code>useSyncExternalStore</code>、服务端只做代理与静态托管、相似度只覆盖自有库与参考库。这四条在调研中没有找到更强的替代方案，改动只会增加风险。
+      </div>
+    </section>
+
+    <!-- ============ 9 ============ -->
+    <section id="method">
+      <h2><span class="num">09</span>调研方法与局限</h2>
+      <p class="lede">如实说明数据来源，避免把快照当结论。</p>
+
+      <dl class="kv">
+        <dt>检索方式</dt>
+        <dd>GitHub Search API（<code>/search/repositories</code>，按 star 降序，每组取前 25），共 17 组关键词，覆盖中英文；对重点仓库用 <code>/repos</code>、raw README、npm registry 补充信息。检索时间 2026-12-27，网络可用（API 返回 200）。</dd>
+        <dt>字段口径</dt>
+        <dd>star 为 API 返回的 <code>stargazers_count</code>；「最近推送」为 <code>pushed_at</code>（任意分支最后一次推送，不等于最后一次提交）；许可证为 <code>license.spdx_id</code>，<code>NOASSERTION</code> / <code>NONE</code> 均按不可用处理；「技术栈」只写 GitHub 标注语言与 README 明确说明的框架，未标注的不猜。</dd>
+        <dt>未做的事</dt>
+        <dd>没有 clone、安装或运行任何候选仓库；没有做代码级安全审计；没有验证各项目宣称的效果（尤其是「去 AI 味」「过检测」类）。因此「可借鉴点」来自 README/文档与目录结构，接入前需自行读码确认。</dd>
+        <dt>数据偏差</dt>
+        <dd>2026 年该领域新仓库极多，star 增长快、也可能有营销水分；部分仓库 star 为个位数但方向极准（如 lmmAI4j-web、dsh-ai-label-stamp），本报告按「方向匹配度」而非「热度」取舍，并已标注风险。</dd>
+        <dt>未覆盖</dt>
+        <dd>GitHub core API 在调研中途触发未认证限流，个别仓库（如 c2pa-js 的非 legacy 版本）未能取到精确元数据，故未列入表格；这不影响结论。</dd>
+      </dl>
+
+      <div class="callout">
+        <strong>复核建议：</strong>把本报告当「候选池 + 判断依据」，不是「结论」。真正落地前，至少对 <b>AI_Novel</b>（Apache-2.0）与 <b>oh-story</b>（MIT）各花半天读源码/文档，确认其状态卡与上下文装配能映射到 IDB 数据模型；对 <b>mint-filter</b> 做一次产物体积与浏览器兼容性验证。
+      </div>
+    </section>
+
+    <footer>
+      达芬奇 · 番茄短篇与合规校对开源调研 · 数据快照 2026-12-27 · 仅调研与分析，未改动代码
+    </footer>
+  </main>
+</div>
+</body>
+</html>
