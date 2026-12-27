@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "description": "达芬奇 · AI 写作工作室（本地运行，自带 OpenAI 兼容接口代理）",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

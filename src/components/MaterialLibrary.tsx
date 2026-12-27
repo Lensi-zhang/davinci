@@ -8,6 +8,7 @@ import {
 } from '../lib/materials'
 import { streamChat } from '../lib/ai'
 import { Icon } from './Icons'
+import Modal from './Modal'
 
 type Props = {
   open: boolean
@@ -40,15 +41,6 @@ export default function MaterialLibrary({
   const [streamLen, setStreamLen] = useState(0)
   const bufferRef = useRef('')
   const controllerRef = useRef<AbortController | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
 
   useEffect(() => {
     if (open) {
@@ -112,113 +104,105 @@ export default function MaterialLibrary({
     }
   }
 
-  if (!open) return null
-
   return (
-    <div className="modal-mask" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal modal-library" role="dialog" aria-modal="true" aria-label="选材库">
-        <header className="modal-head">
-          <div>
-            <h2>选材库</h2>
-            <p>题材、钩子、冲突与人物组合，选一个就能直接开写</p>
-          </div>
-          <div className="library-head-actions">
-            <button className="btn btn-outline btn-sm" onClick={refreshHot} disabled={refreshing}>
-              <Icon name={refreshing ? 'refresh' : 'sparkle'} size={14} />
-              {refreshing ? `正在找热点 ${streamLen} 字` : 'AI 刷新热点'}
+    <Modal
+      open={open}
+      title="选材库"
+      desc="题材、钩子、冲突与人物组合，选一个就能直接开写"
+      size="library"
+      headActions={
+        <button className="btn btn-outline btn-sm" onClick={refreshHot} disabled={refreshing}>
+          <Icon name={refreshing ? 'refresh' : 'sparkle'} size={14} />
+          {refreshing ? `正在找热点 ${streamLen} 字` : 'AI 刷新热点'}
+        </button>
+      }
+      onClose={onClose}
+    >
+      <div className="library-body">
+        <aside className="library-cats">
+          {['全部', ...CATEGORIES, '我的题材'].map((item) => (
+            <button
+              key={item}
+              className={category === item ? 'is-on' : ''}
+              onClick={() => setCategory(item)}
+            >
+              {item}
+              <span>
+                {item === '全部'
+                  ? materials.length
+                  : item === '我的题材'
+                    ? materials.filter((m) => m.source === 'ai').length
+                    : materials.filter((m) => m.category === item).length}
+              </span>
             </button>
-            <button className="icon-btn" onClick={onClose} title="关闭">
-              <Icon name="close" size={16} />
-            </button>
+          ))}
+        </aside>
+
+        <section className="library-main">
+          <div className="library-toolbar">
+            <div className="search-box">
+              <Icon name="search" size={15} className="search-icon" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="搜索题材、标签或钩子"
+                aria-label="搜索素材"
+              />
+            </div>
+            <span className="library-count">{list.length} 个选题</span>
           </div>
-        </header>
 
-        <div className="library-body">
-          <aside className="library-cats">
-            {['全部', ...CATEGORIES, '我的题材'].map((item) => (
-              <button
-                key={item}
-                className={category === item ? 'is-on' : ''}
-                onClick={() => setCategory(item)}
-              >
-                {item}
-                <span>
-                  {item === '全部'
-                    ? materials.length
-                    : item === '我的题材'
-                      ? materials.filter((m) => m.source === 'ai').length
-                      : materials.filter((m) => m.category === item).length}
-                </span>
-              </button>
-            ))}
-          </aside>
-
-          <section className="library-main">
-            <div className="library-toolbar">
-              <div className="search-box">
-                <Icon name="search" size={15} className="search-icon" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="搜索题材、标签或钩子"
-                  aria-label="搜索素材"
-                />
+          <div className="material-grid">
+            {list.length === 0 && (
+              <div className="library-empty">
+                <Icon name="library" size={24} />
+                <p>{category === '我的题材' ? '还没有 AI 生成的题材' : '没有匹配的题材'}</p>
+                <span>点右上「AI 刷新热点」，让它结合近期趋势给你出题</span>
               </div>
-              <span className="library-count">{list.length} 个选题</span>
-            </div>
+            )}
 
-            <div className="material-grid">
-              {list.length === 0 && (
-                <div className="library-empty">
-                  <Icon name="library" size={24} />
-                  <p>{category === '我的题材' ? '还没有 AI 生成的题材' : '没有匹配的题材'}</p>
-                  <span>点右上「AI 刷新热点」，让它结合近期趋势给你出题</span>
+            {list.map((item) => (
+              <article key={item.id} className="material-card">
+                <div className="material-top">
+                  <h3>{item.title}</h3>
+                  <span className={`heat heat-${item.heat}`}>{item.heat}</span>
                 </div>
-              )}
-
-              {list.map((item) => (
-                <article key={item.id} className="material-card">
-                  <div className="material-top">
-                    <h3>{item.title}</h3>
-                    <span className={`heat heat-${item.heat}`}>{item.heat}</span>
-                  </div>
-                  <div className="material-tags">
-                    <span className="material-cat">{item.category}</span>
-                    {item.tags.map((tag) => (
-                      <span key={tag}>{tag}</span>
-                    ))}
-                  </div>
-                  <p className="material-hook">{item.hook}</p>
-                  <dl className="material-detail">
-                    <dt>冲突</dt>
-                    <dd>{item.conflict}</dd>
-                    <dt>人物</dt>
-                    <dd>{item.cast}</dd>
-                  </dl>
-                  <p className="material-note">{item.note}</p>
-                  <div className="material-actions">
-                    <button className="btn btn-outline btn-sm" onClick={() => onInsert(item)}>
-                      插入文档
+                <div className="material-tags">
+                  <span className="material-cat">{item.category}</span>
+                  {item.tags.map((tag) => (
+                    <span key={tag}>{tag}</span>
+                  ))}
+                </div>
+                <p className="material-hook">{item.hook}</p>
+                <dl className="material-detail">
+                  <dt>冲突</dt>
+                  <dd>{item.conflict}</dd>
+                  <dt>人物</dt>
+                  <dd>{item.cast}</dd>
+                </dl>
+                <p className="material-note">{item.note}</p>
+                <div className="material-actions">
+                  <button className="btn btn-outline btn-sm" onClick={() => onInsert(item)}>
+                    插入文档
+                  </button>
+                  <button className="btn btn-primary btn-sm" onClick={() => onUse(item)}>
+                    用 AI 写
+                  </button>
+                  {item.source === 'ai' && (
+                    <button
+                      className="icon-btn"
+                      title="删除这个题材"
+                      onClick={() => onDelete(item.id)}
+                    >
+                      <Icon name="trash" size={13} />
                     </button>
-                    <button className="btn btn-primary btn-sm" onClick={() => onUse(item)}>
-                      用 AI 写
-                    </button>
-                    {item.source === 'ai' && (
-                      <button
-                        className="icon-btn"
-                        title="删除这个题材"
-                        onClick={() => onDelete(item.id)}
-                      >
-                        <Icon name="trash" size={13} />
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-        </div>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       </div>
-    </div>
+    </Modal>
   )
 }

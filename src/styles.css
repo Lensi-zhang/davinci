@@ -507,6 +507,9 @@ select {
 .editor-meta .saving {
   color: var(--gold);
 }
+.editor-meta .save-error {
+  color: var(--danger);
+}
 
 .editor-tools {
   display: flex;
@@ -1496,7 +1499,7 @@ select {
   height: min(86vh, 840px);
 }
 
-.library-head-actions {
+.modal-head-actions {
   display: flex;
   align-items: center;
   gap: 8px;

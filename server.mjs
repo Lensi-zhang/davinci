@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.dirname(fileURLToPath(import.meta.url))
 const DIST = path.join(ROOT, 'dist')
 const PORT = Number(process.env.PORT || 5178)
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -20,13 +21,28 @@ const MIME = {
   '.map': 'application/json; charset=utf-8',
 }
 
+/** index.html 不缓存，其余静态资源允许协商缓存 */
+const CACHE_NO_STORE = 'no-cache, no-store, must-revalidate'
+/** dist/assets 下由 Vite 生成、文件名带内容 hash，可安全长缓存 */
+const CACHE_IMMUTABLE = 'public, max-age=31536000, immutable'
+
 function sendJson(res, status, data) {
   const body = JSON.stringify(data)
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
   })
   res.end(body)
+}
+
+function sendText(res, status, text, headers = {}) {
+  res.writeHead(status, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Content-Length': Buffer.byteLength(text),
+    ...headers,
+  })
+  res.end(text)
 }
 
 function readBody(req) {
@@ -118,7 +134,10 @@ async function handleChat(req, res) {
 
   if (!stream || !upstream.body) {
     const text = await upstream.text()
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    })
     res.end(text)
     return
   }
@@ -148,53 +167,152 @@ async function handleChat(req, res) {
   }
 }
 
-function serveStatic(req, res) {
-  const urlPath = decodeURIComponent((req.url || '/').split('?')[0])
-  let filePath = path.join(DIST, urlPath === '/' ? 'index.html' : urlPath)
+/**
+ * 把请求地址解析成 dist 内的真实文件路径。
+ * 返回 { filePath } 或 { status, message }，畸形转义返回 400，越界路径返回 403。
+ */
+function resolveStaticPath(rawUrl) {
+  const rawPath = String(rawUrl || '/').split('?')[0].split('#')[0]
 
-  if (!filePath.startsWith(DIST)) {
-    res.writeHead(403)
-    res.end('Forbidden')
+  let decoded
+  try {
+    decoded = decodeURIComponent(rawPath)
+  } catch {
+    return { status: 400, message: '请求地址包含无法解析的转义字符' }
+  }
+
+  if (decoded.includes('\0')) {
+    return { status: 400, message: '请求地址包含非法字符' }
+  }
+
+  const segments = decoded.split(/[\\/]+/).filter((part) => part && part !== '.')
+  if (segments.includes('..')) {
+    return { status: 403, message: 'Forbidden' }
+  }
+
+  const filePath = path.join(DIST, ...segments)
+  // 双保险：解析结果必须落在 dist 目录内（含 dist 本身），避免前缀相同的兄弟目录被命中
+  if (filePath !== DIST && !filePath.startsWith(DIST + path.sep)) {
+    return { status: 403, message: 'Forbidden' }
+  }
+  return { filePath }
+}
+
+function statFile(filePath) {
+  try {
+    const stat = fs.statSync(filePath)
+    return stat.isFile() ? stat : null
+  } catch {
+    return null
+  }
+}
+
+function serveStatic(req, res) {
+  const resolved = resolveStaticPath(req.url)
+  if (!resolved.filePath) {
+    const status = resolved.status || 400
+    const message = resolved.message || 'Bad Request'
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end(message)
     return
   }
 
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  let filePath = resolved.filePath
+  let stat = statFile(filePath)
+  if (!stat) {
+    // 前端路由回退：未知地址交给 index.html
     filePath = path.join(DIST, 'index.html')
+    stat = statFile(filePath)
   }
 
-  if (!fs.existsSync(filePath)) {
-    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' })
+  if (!stat) {
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
     res.end(
       '<h1>尚未构建前端</h1><p>请先执行 <code>npm install</code> 与 <code>npm run build</code>，或直接运行 start.cmd。</p>',
     )
     return
   }
 
+  const rel = path.relative(DIST, filePath).split(path.sep).join('/')
   const ext = path.extname(filePath).toLowerCase()
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' })
-  fs.createReadStream(filePath).pipe(res)
+  const cacheControl = rel.startsWith('assets/') ? CACHE_IMMUTABLE : CACHE_NO_STORE
+
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': stat.size,
+    'Cache-Control': cacheControl,
+  })
+
+  if (req.method === 'HEAD') {
+    res.end()
+    return
+  }
+
+  const stream = fs.createReadStream(filePath)
+  stream.on('error', () => {
+    if (!res.writableEnded) res.destroy()
+  })
+  stream.pipe(res)
 }
 
 const server = http.createServer((req, res) => {
-  if (req.method === 'POST' && req.url?.startsWith('/api/chat')) {
-    handleChat(req, res)
-    return
+  try {
+    const method = req.method || 'GET'
+    const pathname = String(req.url || '/').split('?')[0].split('#')[0]
+
+    if (pathname === '/api/chat') {
+      if (method !== 'POST') {
+        res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' })
+        res.end('Method Not Allowed')
+        return
+      }
+      handleChat(req, res).catch((err) => {
+        console.error('AI 代理异常：', err)
+        if (!res.headersSent) {
+          sendJson(res, 500, { error: '本地代理处理请求时出错，请重试。' })
+        } else if (!res.writableEnded) {
+          res.end()
+        }
+      })
+      return
+    }
+
+    if (pathname === '/api/health') {
+      if (method !== 'GET' && method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' })
+        res.end('Method Not Allowed')
+        return
+      }
+      sendJson(res, 200, { ok: true, service: 'davinci', version: VERSION })
+      return
+    }
+
+    // 未匹配的 /api/* 一律 404，不回退到前端页面
+    if (pathname.startsWith('/api/')) {
+      sendJson(res, 404, { error: '接口不存在' })
+      return
+    }
+
+    if (method === 'GET' || method === 'HEAD') {
+      serveStatic(req, res)
+      return
+    }
+
+    res.writeHead(405, { 'Cache-Control': 'no-store' })
+    res.end('Method Not Allowed')
+  } catch (err) {
+    console.error('请求处理异常：', err)
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: '服务端处理请求时出错。' })
+    } else if (!res.writableEnded) {
+      res.end()
+    }
   }
-  if (req.url?.startsWith('/api/health')) {
-    sendJson(res, 200, { ok: true, service: 'davinci', version: '1.0.0' })
-    return
-  }
-  if (req.method === 'GET' || req.method === 'HEAD') {
-    serveStatic(req, res)
-    return
-  }
-  res.writeHead(405)
-  res.end('Method Not Allowed')
 })
 
 server.listen(PORT, () => {
   console.log('')
-  console.log('  达芬奇 · AI 写作工作室')
+  console.log(`  达芬奇 · AI 写作工作室 v${VERSION}`)
   console.log(`  本地地址： http://localhost:${PORT}`)
   console.log('  数据保存在浏览器本地，API Key 仅保存在本机。')
   console.log('  按 Ctrl + C 退出。')

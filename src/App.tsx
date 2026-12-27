@@ -18,6 +18,7 @@ import {
 import { uid } from './lib/text'
 import {
   clearAll,
+  defaultSettings,
   exportData,
   importData,
   loadActiveId,
@@ -27,6 +28,8 @@ import {
   saveDocs,
   saveSettings,
 } from './lib/storage'
+
+type SaveState = 'saved' | 'saving' | 'error'
 
 export default function App() {
   const [docs, setDocs] = useState<Doc[]>(() => loadDocs())
@@ -41,10 +44,14 @@ export default function App() {
   const [aiSeed, setAiSeed] = useState<{ id: number; text: string } | null>(null)
   const [aiOpen, setAiOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [saveState, setSaveState] = useState<SaveState>('saved')
   const [toast, setToast] = useState('')
   const editSeq = useRef(0)
   const toastTimer = useRef<number>()
+  const docsRef = useRef(docs)
+  const savedDocsRef = useRef<Doc[] | null>(docs)
+  /** 清空数据后跳过一轮持久化，避免刚删掉的键被立刻写回 */
+  const skipPersist = useRef(false)
 
   const activeDoc = useMemo(
     () => docs.find((doc) => doc.id === activeId) ?? null,
@@ -73,25 +80,46 @@ export default function App() {
   }, [settings.theme])
 
   useEffect(() => {
-    setSaving(true)
+    docsRef.current = docs
+    if (skipPersist.current) return
+    setSaveState('saving')
     const timer = window.setTimeout(() => {
-      saveDocs(docs)
-      setSaving(false)
+      const ok = saveDocs(docs)
+      if (ok) savedDocsRef.current = docs
+      setSaveState(ok ? 'saved' : 'error')
     }, 500)
     return () => window.clearTimeout(timer)
   }, [docs])
 
+  // 关窗前把还没落盘的正文补写一次
   useEffect(() => {
+    const flush = () => {
+      if (docsRef.current === savedDocsRef.current) return
+      if (saveDocs(docsRef.current)) savedDocsRef.current = docsRef.current
+    }
+    window.addEventListener('beforeunload', flush)
+    return () => window.removeEventListener('beforeunload', flush)
+  }, [])
+
+  useEffect(() => {
+    if (skipPersist.current) return
     saveSettings(settings)
   }, [settings])
 
   useEffect(() => {
+    if (skipPersist.current) return
     saveActiveId(activeId)
   }, [activeId])
 
   useEffect(() => {
+    if (skipPersist.current) return
     saveMaterials(materials)
   }, [materials])
+
+  // 声明在持久化 effect 之后：本轮渲染跳过写入，下一轮恢复
+  useEffect(() => {
+    skipPersist.current = false
+  })
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -99,9 +127,10 @@ export default function App() {
       if (!meta) return
       if (e.key === 's') {
         e.preventDefault()
-        saveDocs(docs)
-        setSaving(false)
-        showToast('已保存到本地')
+        const ok = saveDocs(docs)
+        if (ok) savedDocsRef.current = docs
+        setSaveState(ok ? 'saved' : 'error')
+        showToast(ok ? '已保存到本地' : '保存失败：本地存储不可用或已满')
       } else if (e.key === ',') {
         e.preventDefault()
         setSettingsOpen(true)
@@ -229,7 +258,7 @@ export default function App() {
         <Editor
           doc={activeDoc}
           editRequest={editRequest}
-          saving={saving}
+          saveState={saveState}
           onTitleChange={(title) => activeDoc && updateDoc(activeDoc.id, { title })}
           onContentChange={(content) => activeDoc && updateDoc(activeDoc.id, { content })}
           onSelectionChange={handleSelection}
@@ -296,10 +325,16 @@ export default function App() {
           setActiveId(imported[0]?.id ?? null)
         }}
         onClearAll={() => {
+          const empty: Doc[] = []
+          skipPersist.current = true
           clearAll()
-          setDocs([])
+          setDocs(empty)
           setActiveId(null)
+          setSettings(defaultSettings)
+          setMaterials(loadMaterials())
           setSelection({ start: 0, end: 0 })
+          setEditRequest(null)
+          savedDocsRef.current = empty
         }}
         onToast={showToast}
       />

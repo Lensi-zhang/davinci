@@ -23,7 +23,7 @@
 
 ### 方式一：下载发布包
 
-从 Releases 下载 `davinci-1.0.0-portable.zip`，解压后双击 `start.cmd`，浏览器会自动打开 `http://localhost:5178`。
+从 Releases 下载 `davinci-<版本号>-portable.zip`（版本号取自 package.json），解压后双击 `start.cmd`，浏览器会自动打开 `http://localhost:5178`。
 
 ### 方式二：从源码运行
 

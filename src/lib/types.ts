@@ -5,8 +5,39 @@ export type Doc = {
   createdAt: number
   updatedAt: number
   template?: string
-  pinned?: boolean
 }
+
+/** 图标名放在 lib 层，避免 lib 反向依赖 components */
+export type IconName =
+  | 'quill'
+  | 'plus'
+  | 'settings'
+  | 'sun'
+  | 'moon'
+  | 'search'
+  | 'trash'
+  | 'pencil'
+  | 'copy'
+  | 'check'
+  | 'close'
+  | 'stop'
+  | 'arrow'
+  | 'sparkle'
+  | 'refresh'
+  | 'expand'
+  | 'shrink'
+  | 'list'
+  | 'outline'
+  | 'download'
+  | 'upload'
+  | 'eye'
+  | 'columns'
+  | 'pen'
+  | 'wand'
+  | 'key'
+  | 'file'
+  | 'menu'
+  | 'library'
 
 export type Settings = {
   baseUrl: string

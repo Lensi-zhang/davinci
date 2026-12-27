@@ -390,12 +390,14 @@ export function loadMaterials(): Material[] {
   return [...extra, ...BUILTIN_MATERIALS]
 }
 
-export function saveMaterials(items: Material[]) {
+export function saveMaterials(items: Material[]): boolean {
   const extra = items.filter((item) => item.source === 'ai')
   try {
     localStorage.setItem(CUSTOM_KEY, JSON.stringify(extra))
-  } catch {
-    /* 忽略 */
+    return true
+  } catch (err) {
+    console.warn('选材写入本地存储失败', err)
+    return false
   }
 }
 

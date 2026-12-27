@@ -1,5 +1,4 @@
-import type { ChatMessage, EditMode } from './types'
-import type { IconName } from '../components/Icons'
+import type { ChatMessage, EditMode, IconName } from './types'
 
 export type ActionKey =
   | 'continue'

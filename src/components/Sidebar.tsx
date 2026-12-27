@@ -36,10 +36,7 @@ export default function Sidebar({
           doc.content.toLowerCase().includes(keyword)
         )
       })
-      .sort((a, b) => {
-        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1
-        return b.updatedAt - a.updatedAt
-      })
+      .sort((a, b) => b.updatedAt - a.updatedAt)
   }, [docs, query])
 
   const totalChars = useMemo(

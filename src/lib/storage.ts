@@ -4,6 +4,8 @@ import { uid } from './text'
 const DOCS_KEY = 'davinci.docs.v1'
 const SETTINGS_KEY = 'davinci.settings.v1'
 const ACTIVE_KEY = 'davinci.active.v1'
+/** 本应用在 localStorage 中的统一前缀，清空数据时按前缀全量清理 */
+const KEY_PREFIX = 'davinci.'
 
 export const defaultSettings: Settings = {
   baseUrl: 'https://api.xiaomimimo.com/v1',
@@ -28,11 +30,14 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-function write(key: string, value: unknown) {
+/** 写入本地存储，返回是否成功，供界面显示真实的保存状态 */
+function write(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value))
+    return true
   } catch (err) {
     console.warn('本地存储写入失败', err)
+    return false
   }
 }
 
@@ -77,8 +82,8 @@ export function loadDocs(): Doc[] {
     .map((d) => ({ ...d, content: d.content ?? '', title: d.title || '未命名文档' }))
 }
 
-export function saveDocs(docs: Doc[]) {
-  write(DOCS_KEY, docs)
+export function saveDocs(docs: Doc[]): boolean {
+  return write(DOCS_KEY, docs)
 }
 
 export function loadSettings(): Settings {
@@ -86,8 +91,8 @@ export function loadSettings(): Settings {
   return { ...defaultSettings, ...stored }
 }
 
-export function saveSettings(settings: Settings) {
-  write(SETTINGS_KEY, settings)
+export function saveSettings(settings: Settings): boolean {
+  return write(SETTINGS_KEY, settings)
 }
 
 export function loadActiveId(docs: Doc[]): string | null {
@@ -96,8 +101,8 @@ export function loadActiveId(docs: Doc[]): string | null {
   return docs[0]?.id ?? null
 }
 
-export function saveActiveId(id: string | null) {
-  write(ACTIVE_KEY, id)
+export function saveActiveId(id: string | null): boolean {
+  return write(ACTIVE_KEY, id)
 }
 
 export function exportData(docs: Doc[]) {
@@ -130,12 +135,16 @@ export function importData(fileText: string): Doc[] {
   }))
 }
 
+/** 清空本应用写入的所有本地数据（文档、设置、当前文档、选材等） */
 export function clearAll() {
   try {
-    localStorage.removeItem(DOCS_KEY)
-    localStorage.removeItem(ACTIVE_KEY)
-    localStorage.removeItem(SETTINGS_KEY)
-  } catch {
-    /* 忽略 */
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i)
+      if (key && key.startsWith(KEY_PREFIX)) keys.push(key)
+    }
+    for (const key of keys) localStorage.removeItem(key)
+  } catch (err) {
+    console.warn('清空本地存储失败', err)
   }
 }

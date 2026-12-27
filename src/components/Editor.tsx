@@ -6,7 +6,7 @@ import { Icon } from './Icons'
 type Props = {
   doc: Doc | null
   editRequest: EditRequest | null
-  saving: boolean
+  saveState: 'saved' | 'saving' | 'error'
   onTitleChange: (title: string) => void
   onContentChange: (content: string) => void
   onSelectionChange: (start: number, end: number) => void
@@ -19,7 +19,7 @@ type ViewMode = 'write' | 'split' | 'preview'
 export default function Editor({
   doc,
   editRequest,
-  saving,
+  saveState,
   onTitleChange,
   onContentChange,
   onSelectionChange,
@@ -145,7 +145,12 @@ export default function Editor({
         <div className="editor-meta">
           <span>{chars.toLocaleString()} 字</span>
           <span className="dot" />
-          <span className={saving ? 'saving' : ''}>{saving ? '保存中…' : '已保存'}</span>
+          <span
+            className={saveState === 'saved' ? '' : saveState === 'saving' ? 'saving' : 'save-error'}
+            title={saveState === 'error' ? '本地存储不可用或已写满，建议先导出备份' : undefined}
+          >
+            {saveState === 'saved' ? '已保存' : saveState === 'saving' ? '保存中…' : '保存失败'}
+          </span>
         </div>
 
         <div className="editor-tools">

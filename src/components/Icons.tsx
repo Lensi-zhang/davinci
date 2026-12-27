@@ -1,33 +1,4 @@
-type IconName =
-  | 'quill'
-  | 'plus'
-  | 'settings'
-  | 'sun'
-  | 'moon'
-  | 'search'
-  | 'trash'
-  | 'pencil'
-  | 'copy'
-  | 'check'
-  | 'close'
-  | 'stop'
-  | 'arrow'
-  | 'sparkle'
-  | 'refresh'
-  | 'expand'
-  | 'shrink'
-  | 'list'
-  | 'outline'
-  | 'download'
-  | 'upload'
-  | 'eye'
-  | 'columns'
-  | 'pen'
-  | 'wand'
-  | 'key'
-  | 'file'
-  | 'menu'
-  | 'library'
+import type { IconName } from '../lib/types'
 
 const PATHS: Record<IconName, string[]> = {
   quill: ['M20.5 3.5c-6 1-10.5 4.2-12.6 9.3L6 18.6l5.9-1.9c5-2.1 8.5-6.7 9.6-13.2Z', 'M4 20.5 9.4 15'],
@@ -102,5 +73,3 @@ export function Icon({
     </svg>
   )
 }
-
-export type { IconName }
