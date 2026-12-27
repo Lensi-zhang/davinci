@@ -296,6 +296,16 @@ export type JobSpecData = {
   instruction?: string
   contextPlan?: StoryContextPlan
   storyStateVersion?: number
+  /** 以下字段只用于 rewrite：把报告里的定位信息带进任务，保证可重放 */
+  findingId?: string
+  quote?: string
+  occurrence?: number
+  start?: number
+  reason?: string
+  suggestion?: string
+  source?: Finding['source']
+  dimension?: Finding['dimension']
+  ruleId?: string
 }
 
 export type GenerationJob = {

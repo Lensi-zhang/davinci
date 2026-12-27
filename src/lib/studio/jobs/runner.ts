@@ -7,7 +7,7 @@ import { repo } from '../repo'
 import { buildMechanicalChecklist } from '../compliance/checklist'
 import { loadRulepack, makeFindingId, rulepackSummary } from '../compliance/rulepack'
 import { scanLocalRules } from '../compliance/rules'
-import { buildReport, buildSimilarityFindings, validateQuoteFindings } from '../compliance/scoring'
+import { buildReport, buildSimilarityFindings, locateQuote, validateQuoteFindings } from '../compliance/scoring'
 import {
   COMPLIANCE_PROMPT_VERSION,
   buildComplianceMessages,
@@ -15,6 +15,13 @@ import {
 } from '../prompts/compliance'
 import { buildOutlineMessages, parseBeats } from '../prompts/outline'
 import { SEGMENT_PROMPT_VERSION, buildSegmentMessages, sanitizeSegment } from '../prompts/segment'
+import {
+  REWRITE_PROMPT_VERSION,
+  buildRewriteMessages,
+  sanitizeReplacement,
+} from '../prompts/rewrite'
+import { recheckAfterRewrite } from '../compliance/recheck'
+import { saveRewriteSnapshot, type RewriteSnapshot } from '../rewrite'
 import { buildTopicMessages, parseTopics } from '../prompts/topic'
 import { rankingToPrompt } from '../ranking'
 import { getStyle } from '../styles'
@@ -515,6 +522,106 @@ async function runCompliance(job: GenerationJob, ctx: JobContext): Promise<JobOu
   return { usage }
 }
 
+/**
+ * 一键重写：按 finding 的 quote 精确定位，只替换这一段，其余正文由代码拼接。
+ * 定位失败或改写无效时直接抛错，不写占位、不改原章节。
+ */
+async function runRewrite(job: GenerationJob, ctx: JobContext): Promise<JobOutcome> {
+  if (!job.workId || !job.chapterId) throw new Error('任务缺少章节信息')
+  const work = await repo.getWork(job.workId)
+  if (!work) throw new Error('作品不存在或已被删除')
+  const chapters = await repo.listChapters(job.workId)
+  const chapter = chapters.find((item) => item.id === job.chapterId)
+  if (!chapter) throw new Error('章节不存在或已被删除')
+
+  const quote = (job.spec.quote ?? '').trim()
+  if (!quote) throw new Error('重写任务缺少待改写片段')
+  const content = chapter.content
+  const hintedStart = job.spec.start
+  const start =
+    typeof hintedStart === 'number' && content.slice(hintedStart, hintedStart + quote.length) === quote
+      ? hintedStart
+      : locateQuote(content, quote, job.spec.occurrence ?? 1)
+  if (start < 0) throw new Error('原文中已找不到该片段，请重新运行合规校对')
+
+  const style = getStyle(work.styleId)
+  const rulepack = loadRulepack()
+  const messages = buildRewriteMessages({
+    systemPrompt: ctx.settings.systemPrompt,
+    workTitle: work.title,
+    category: work.category,
+    synopsis: work.synopsis,
+    styleHint: style.promptHint,
+    chapterIndex: chapter.index,
+    chapterTitle: chapter.title,
+    quote,
+    prefix: content.slice(Math.max(0, start - 320), start),
+    suffix: content.slice(start + quote.length, start + quote.length + 200),
+    reason: job.spec.reason ?? '',
+    suggestion: job.spec.suggestion ?? '',
+    ruleSummary: rulepackSummary(rulepack, work.targetWords),
+  })
+
+  const stage = `重写第 ${chapter.index} 节片段`
+  ctx.onProgress({ charsDone: 0, charsTarget: quote.length, stage })
+  const { text, usage } = await streamText({
+    settings: ctx.settings,
+    messages,
+    signal: ctx.signal,
+    temperature: 0.5,
+    onProgress: (chars) => ctx.onProgress({ charsDone: chars, charsTarget: quote.length, stage }),
+    onDelta: ctx.onDelta,
+  })
+
+  const replacement = sanitizeReplacement(text, quote)
+  if (!replacement) throw new Error('模型没有给出有效改写，本节保持原状')
+  if (countChars(replacement) > countChars(quote) * 6 + 120) {
+    throw new Error('改写结果篇幅异常，本节保持原状')
+  }
+
+  const nextContent = `${content.slice(0, start)}${replacement}${content.slice(start + quote.length)}`
+  const snapshot: RewriteSnapshot = {
+    id: uid('rw'),
+    workId: work.id,
+    chapterId: chapter.id,
+    chapterIndex: chapter.index,
+    findingId: job.spec.findingId,
+    quote,
+    replacement,
+    reason: job.spec.reason ?? '',
+    before: content,
+    after: nextContent,
+    createdAt: Date.now(),
+  }
+  await saveRewriteSnapshot(snapshot)
+
+  await repo.putChapter({ ...chapter, content: nextContent, status: 'edited' })
+  const aiLabel = work.aiLabel ?? createAiLabel()
+  const record: AiGenerationRecord = {
+    id: uid('gen'),
+    chapterId: chapter.id,
+    chapterIndex: chapter.index,
+    model: ctx.settings.model,
+    promptVersion: REWRITE_PROMPT_VERSION,
+    generatedAt: Date.now(),
+    jobId: job.id,
+    chars: countChars(replacement),
+    contentHash: hashText(nextContent),
+    storyStateVersion: work.storyState?.version,
+  }
+  await repo.putWork({
+    ...work,
+    aiLabel: { ...aiLabel, records: [...aiLabel.records, record].slice(-200) },
+  })
+  await repo.recalcWorkWords(work.id)
+  await recheckAfterRewrite({
+    workId: work.id,
+    chapterId: chapter.id,
+    resolvedFindingId: job.spec.findingId,
+  })
+  return { usage }
+}
+
 /** 按 kind 分派；队列只负责状态与重试，执行细节都在这里 */
 export async function executeJob(job: GenerationJob, ctx: JobContext): Promise<JobOutcome> {
   switch (job.kind) {
@@ -527,7 +634,7 @@ export async function executeJob(job: GenerationJob, ctx: JobContext): Promise<J
     case 'compliance':
       return runCompliance(job, ctx)
     case 'rewrite':
-      throw new Error('定向改写尚未开放，请先用 AI 面板手动润色')
+      return runRewrite(job, ctx)
     default:
       throw new Error(`未知任务类型：${String(job.kind)}`)
   }

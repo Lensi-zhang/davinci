@@ -2601,3 +2601,124 @@ select {
     text-align: left;
   }
 }
+
+/* 全文预览与一键重写 */
+.preview-sheet {
+  gap: 14px;
+}
+.preview-label-text {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-soft);
+  border-left: 3px solid var(--accent);
+  padding: 6px 10px;
+  background: var(--panel-soft);
+  border-radius: 0 8px 8px 0;
+}
+.preview-synopsis {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: var(--ink-soft);
+  border-bottom: 1px dashed var(--line);
+  padding-bottom: 10px;
+}
+.preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.preview-chapter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.preview-chapter-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 4px;
+}
+.preview-chapter-head h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 14px;
+}
+.preview-badge {
+  font-size: 10.5px;
+  color: var(--danger);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.preview-chapter.is-empty .preview-badge {
+  color: var(--gold);
+}
+.preview-text {
+  white-space: pre-wrap;
+  font-family: var(--serif);
+  font-size: 13.5px;
+  line-height: 1.95;
+  color: var(--ink);
+}
+.preview-missing {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel-soft);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  line-height: 1.7;
+}
+.preview-total {
+  margin: 0;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.rewrite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rewrite-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--panel-soft);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.rewrite-quote {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+  word-break: break-all;
+}
+.diff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+.diff-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.diff-col h3 {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.diff-col .export-pre {
+  max-height: 52vh;
+}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Chapter, ComplianceReport, Finding, Work } from '../../lib/studio/models'
 import { buildMechanicalChecklist } from '../../lib/studio/compliance/checklist'
+import { isAutoFixable } from '../../lib/studio/compliance/autofix'
 import { loadRulepack } from '../../lib/studio/compliance/rulepack'
 
 const LEVEL_LABEL: Record<Finding['level'], string> = {
@@ -28,6 +29,10 @@ type Props = {
   work?: Work | null
   onLocate?: (chapterId: string, start: number, quote: string) => void
   onReview?: (decision: 'accepted' | 'waived' | 'need_edit', note: string) => void
+  /** 一键重写：只对可自动修复的问题开放，由上层入队 rewrite 任务 */
+  onRewrite?: (finding: Finding) => void
+  /** 正在重写的问题条目 id，用于禁用按钮 */
+  rewritePending?: string[]
 }
 
 const CHECK_LABEL: Record<NonNullable<ComplianceReport['checklist']>[number]['status'], string> = {
@@ -36,7 +41,15 @@ const CHECK_LABEL: Record<NonNullable<ComplianceReport['checklist']>[number]['st
   fail: '不通过',
 }
 
-export default function ReportPanel({ report, chapters, work, onLocate, onReview }: Props) {
+export default function ReportPanel({
+  report,
+  chapters,
+  work,
+  onLocate,
+  onReview,
+  onRewrite,
+  rewritePending = [],
+}: Props) {
   const [filter, setFilter] = useState<'all' | Finding['level']>('all')
   const [note, setNote] = useState(report.reviewer?.note ?? '')
 
@@ -108,6 +121,7 @@ export default function ReportPanel({ report, chapters, work, onLocate, onReview
 
       <p className="studio-hint">
         报告只是风险提示，不等同于平台审核结果。模型给出的引用若在原文中找不到会被丢弃（见「丢弃的无效引用」）。
+        能定位到正文片段的问题可「一键重写」：只替换该片段，并自动重跑这一节的规则与相似度复检；结构性、AI 标识类问题需人工判断。
       </p>
 
       {checklist.length > 0 && (
@@ -151,30 +165,54 @@ export default function ReportPanel({ report, chapters, work, onLocate, onReview
         <div className="studio-empty">这个筛选下没有问题条目。</div>
       ) : (
         <div className="finding-list">
-          {findings.map((finding) => (
-            <article key={finding.id} className="finding-item" data-testid="finding-item">
-              <div className="finding-head">
-                <span className={`level-badge level-${finding.level}`}>{LEVEL_LABEL[finding.level]}</span>
-                <span>{DIMENSION_LABEL[finding.dimension]}</span>
-                {finding.chapterId && <span>第 {chapterIndex.get(finding.chapterId) ?? '?'} 节</span>}
-                <span>
-                  {finding.source === 'rule' ? '规则' : finding.source === 'similarity' ? '相似度' : '模型'}
-                </span>
-              </div>
-              {finding.quote && <div className="finding-quote">{finding.quote}</div>}
-              <div className="finding-suggestion">{finding.reason}</div>
-              {finding.suggestion && (
-                <div className="finding-suggestion">建议：{finding.suggestion}</div>
-              )}
-              <div className="finding-actions">
-                {finding.chapterId && onLocate && (
-                  <button className="btn btn-outline btn-sm" onClick={() => locate(finding)}>
-                    定位原文
-                  </button>
+          {findings.map((finding) => {
+            const autoFixable = Boolean(onRewrite) && isAutoFixable(finding)
+            const pending = rewritePending.includes(finding.id)
+            return (
+              <article
+                key={finding.id}
+                className="finding-item"
+                data-testid="finding-item"
+                data-source={finding.source}
+                data-rule={finding.ruleId ?? ''}
+              >
+                <div className="finding-head">
+                  <span className={`level-badge level-${finding.level}`}>{LEVEL_LABEL[finding.level]}</span>
+                  <span>{DIMENSION_LABEL[finding.dimension]}</span>
+                  {finding.chapterId && <span>第 {chapterIndex.get(finding.chapterId) ?? '?'} 节</span>}
+                  <span>
+                    {finding.source === 'rule' ? '规则' : finding.source === 'similarity' ? '相似度' : '模型'}
+                  </span>
+                </div>
+                {finding.quote && <div className="finding-quote">{finding.quote}</div>}
+                <div className="finding-suggestion">{finding.reason}</div>
+                {finding.suggestion && (
+                  <div className="finding-suggestion">建议：{finding.suggestion}</div>
                 )}
-              </div>
-            </article>
-          ))}
+                <div className="finding-actions">
+                  {finding.chapterId && onLocate && (
+                    <button className="btn btn-outline btn-sm" onClick={() => locate(finding)}>
+                      定位原文
+                    </button>
+                  )}
+                  {autoFixable ? (
+                    <button
+                      className="btn btn-primary btn-sm"
+                      data-testid="finding-rewrite"
+                      disabled={pending}
+                      onClick={() => onRewrite?.(finding)}
+                    >
+                      {pending ? '重写中…' : '一键重写'}
+                    </button>
+                  ) : onRewrite ? (
+                    <span className="card-note" data-testid="finding-manual">
+                      需人工判断
+                    </span>
+                  ) : null}
+                </div>
+              </article>
+            )
+          })}
         </div>
       )}
 

@@ -9,6 +9,7 @@ import JobBar from './JobBar'
 import TopicBoard from './TopicBoard'
 import WorkSpace from './WorkSpace'
 import ReportPage from './ReportPage'
+import PreviewPage from './PreviewPage'
 
 type Props = {
   route: Route
@@ -95,6 +96,7 @@ export default function StudioShell({ route, settings, onOpenSettings }: Props) 
 
   if (section === 'topics') page = <TopicBoard settings={settings} onOpenSettings={onOpenSettings} />
   else if (section === 'work' && route.segments[1]) page = <WorkSpace workId={route.segments[1]} settings={settings} />
+  else if (section === 'preview' && route.segments[1]) page = <PreviewPage workId={route.segments[1]} />
   else if (section === 'report' && route.segments[1]) page = <ReportPage reportId={route.segments[1]} />
 
   return (

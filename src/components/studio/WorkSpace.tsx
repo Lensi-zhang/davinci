@@ -1,8 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { errorMessage, useChapters, useJobsSnapshot, useLatestReport, useWork } from '../../lib/studio/store'
+import {
+  errorMessage,
+  useAsyncData,
+  useChapters,
+  useJobsSnapshot,
+  useLatestReport,
+  useWork,
+} from '../../lib/studio/store'
 import { notifyStudioChange } from '../../lib/studio/bus'
 import { jobs } from '../../lib/studio/jobs/queue'
-import type { AiLabel, Chapter, JobKind, OutlineBeat, StoryState, Work } from '../../lib/studio/models'
+import type {
+  AiLabel,
+  Chapter,
+  Finding,
+  JobKind,
+  OutlineBeat,
+  StoryState,
+  Work,
+} from '../../lib/studio/models'
 import {
   AI_EXPLICIT_TEXT,
   DEFAULT_STORY_CONTEXT_PLAN,
@@ -13,9 +28,11 @@ import {
 import { repo } from '../../lib/studio/repo'
 import { loadPref, savePref } from '../../lib/studio/pref'
 import { formatUsage } from '../../lib/studio/cost'
+import { listRewriteSnapshots, undoRewrite, type RewriteSnapshot } from '../../lib/studio/rewrite'
 import { navigate } from '../../lib/useHashRoute'
 import type { Settings } from '../../lib/types'
 import { useToast } from '../ToastProvider'
+import Modal from '../Modal'
 import ReportPanel from './ReportPanel'
 import ExportDialog from './ExportDialog'
 import StoryStateCard from './StoryStateCard'
@@ -47,6 +64,11 @@ export default function WorkSpace({ workId, settings }: Props) {
   const chaptersState = useChapters(workId)
   const reportState = useLatestReport(workId)
   const snapshot = useJobsSnapshot()
+  const snapshotsState = useAsyncData<RewriteSnapshot[]>(
+    () => listRewriteSnapshots(workId),
+    [],
+    [workId],
+  )
 
   const work = workState.data
   const chapters = chaptersState.data
@@ -61,6 +83,7 @@ export default function WorkSpace({ workId, settings }: Props) {
   const [outlineEditing, setOutlineEditing] = useState(false)
   const [outlineDraft, setOutlineDraft] = useState<OutlineBeat[]>([])
   const [exportOpen, setExportOpen] = useState(false)
+  const [diffSnapshot, setDiffSnapshot] = useState<RewriteSnapshot | null>(null)
   const [highlight, setHighlight] = useState<{ chapterId: string; start: number; length: number } | null>(
     null,
   )
@@ -156,6 +179,13 @@ export default function WorkSpace({ workId, settings }: Props) {
       (job.status === 'running' || job.status === 'queued'),
   )
   const workJobs = snapshot.jobs.filter((job) => job.workId === workId && job.usage)
+  const rewritePending = snapshot.jobs
+    .filter(
+      (job) =>
+        job.kind === 'rewrite' && (job.status === 'running' || job.status === 'queued'),
+    )
+    .map((job) => job.spec.findingId)
+    .filter((id): id is string => Boolean(id))
 
   const persistWork = async (patch: Partial<Work>) => {
     if (!work) return
@@ -239,6 +269,48 @@ export default function WorkSpace({ workId, settings }: Props) {
     try {
       await jobs.enqueue({ kind: 'compliance', workId: work.id, force: true })
       showToast(settings.apiKey.trim() ? '合规校对已排队' : '未配置模型：只做规则与相似度本地校对')
+    } catch (err) {
+      showToast(errorMessage(err))
+    }
+  }
+
+  const rewriteFinding = async (finding: Finding) => {
+    if (!work || !finding.chapterId) return
+    const chapter = chapters.find((item) => item.id === finding.chapterId)
+    const beat = work.outline.find((item) => item.index === chapter?.index)
+    try {
+      await jobs.enqueue({
+        kind: 'rewrite',
+        workId: work.id,
+        chapterId: finding.chapterId,
+        force: true,
+        spec: {
+          findingId: finding.id,
+          quote: finding.quote,
+          occurrence: finding.occurrence,
+          start: finding.start,
+          reason: finding.reason,
+          suggestion: finding.suggestion,
+          source: finding.source,
+          dimension: finding.dimension,
+          ruleId: finding.ruleId,
+          targetWords: beat?.targetWords,
+        },
+      })
+      showToast('已加入重写队列：只替换该片段，完成后自动复检')
+    } catch (err) {
+      showToast(errorMessage(err))
+    }
+  }
+
+  const undoSnapshot = async (item: RewriteSnapshot) => {
+    try {
+      const ok = await undoRewrite(workId, item.id)
+      showToast(
+        ok
+          ? `已撤销第 ${item.chapterIndex} 节的改写，正文恢复原文`
+          : '撤销失败：正文已被手改或快照已失效',
+      )
     } catch (err) {
       showToast(errorMessage(err))
     }
@@ -344,6 +416,13 @@ export default function WorkSpace({ workId, settings }: Props) {
             disabled={Boolean(complianceJob)}
           >
             {complianceJob ? '校对中…' : '合规校对'}
+          </button>
+          <button
+            className="btn btn-outline btn-sm"
+            data-testid="open-preview"
+            onClick={() => navigate(`/studio/preview/${work.id}`)}
+          >
+            全文预览
           </button>
           <button
             className="btn btn-primary btn-sm"
@@ -644,6 +723,8 @@ export default function WorkSpace({ workId, settings }: Props) {
           work={work}
           onLocate={locate}
           onReview={review}
+          onRewrite={rewriteFinding}
+          rewritePending={rewritePending}
         />
       ) : (
         <section className="studio-card">
@@ -656,6 +737,75 @@ export default function WorkSpace({ workId, settings }: Props) {
           </p>
         </section>
       )}
+
+      {snapshotsState.data.length > 0 && (
+        <section className="studio-card" data-testid="rewrite-history">
+          <div className="studio-card-head">
+            <h2>一键重写记录</h2>
+            <span className="card-note">
+              {snapshotsState.data.length} 条改动前快照 · 撤销只恢复正文，模型结论需重新校对
+            </span>
+          </div>
+          <div className="rewrite-list">
+            {snapshotsState.data.map((item) => (
+              <div className="rewrite-row" key={item.id} data-testid="rewrite-row">
+                <div>
+                  <strong>第 {item.chapterIndex} 节</strong>
+                  <span className="card-note"> · {new Date(item.createdAt).toLocaleTimeString()}</span>
+                  <div className="rewrite-quote">
+                    {item.quote.slice(0, 48)} → {item.replacement.slice(0, 48)}
+                  </div>
+                </div>
+                <div className="studio-actions">
+                  <button
+                    className="btn btn-outline btn-sm"
+                    data-testid="rewrite-compare"
+                    onClick={() => setDiffSnapshot(item)}
+                  >
+                    对比
+                  </button>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    data-testid="rewrite-undo"
+                    onClick={() => undoSnapshot(item)}
+                  >
+                    撤销
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <Modal
+        open={Boolean(diffSnapshot)}
+        title="改稿对比"
+        desc={
+          diffSnapshot
+            ? `第 ${diffSnapshot.chapterIndex} 节 · 快照 ${new Date(diffSnapshot.createdAt).toLocaleString()}`
+            : ''
+        }
+        size="wide"
+        onClose={() => setDiffSnapshot(null)}
+      >
+        <div className="modal-body">
+          <div className="diff-grid">
+            <div className="diff-col">
+              <h3>改动前</h3>
+              <pre className="export-pre" data-testid="diff-before">
+                {diffSnapshot?.before ?? ''}
+              </pre>
+            </div>
+            <div className="diff-col">
+              <h3>改动后</h3>
+              <pre className="export-pre" data-testid="diff-after">
+                {diffSnapshot?.after ?? ''}
+              </pre>
+            </div>
+          </div>
+        </div>
+      </Modal>
 
       <ExportDialog
         open={exportOpen}
