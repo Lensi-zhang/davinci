@@ -5,7 +5,10 @@ import AIPanel from './components/AIPanel'
 import SettingsDialog from './components/SettingsDialog'
 import TemplatePicker from './components/TemplatePicker'
 import MaterialLibrary from './components/MaterialLibrary'
+import StudioShell from './components/studio/StudioShell'
 import { Icon } from './components/Icons'
+import { useToast } from './components/ToastProvider'
+import { navigate, useHashRoute } from './lib/useHashRoute'
 import type { Doc, EditMode, EditRequest, Settings } from './lib/types'
 import type { DocTemplate } from './lib/templates'
 import {
@@ -32,6 +35,9 @@ import {
 type SaveState = 'saved' | 'saving' | 'error'
 
 export default function App() {
+  const { showToast } = useToast()
+  const route = useHashRoute()
+  const isStudio = route.view === 'studio'
   const [docs, setDocs] = useState<Doc[]>(() => loadDocs())
   const [activeId, setActiveId] = useState<string | null>(() => loadActiveId(loadDocs()))
   const [settings, setSettings] = useState<Settings>(() => loadSettings())
@@ -45,9 +51,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
   const [navOpen, setNavOpen] = useState(false)
   const [saveState, setSaveState] = useState<SaveState>('saved')
-  const [toast, setToast] = useState('')
   const editSeq = useRef(0)
-  const toastTimer = useRef<number>()
   const docsRef = useRef(docs)
   const savedDocsRef = useRef<Doc[] | null>(docs)
   /** 清空数据后跳过一轮持久化，避免刚删掉的键被立刻写回 */
@@ -57,12 +61,6 @@ export default function App() {
     () => docs.find((doc) => doc.id === activeId) ?? null,
     [docs, activeId],
   )
-
-  const showToast = useCallback((message: string) => {
-    setToast(message)
-    window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(''), 2600)
-  }, [])
 
   const pushEdit = useCallback((text: string, mode: EditMode) => {
     editSeq.current += 1
@@ -198,32 +196,50 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <button
-            className="icon-btn nav-toggle"
-            onClick={() => setNavOpen((v) => !v)}
-            title="文档库"
-          >
-            <Icon name="menu" size={17} />
-          </button>
+          {!isStudio && (
+            <button
+              className="icon-btn nav-toggle"
+              onClick={() => setNavOpen((v) => !v)}
+              title="文档库"
+            >
+              <Icon name="menu" size={17} />
+            </button>
+          )}
           <span className="brand-mark">
             <Icon name="quill" size={18} />
           </span>
           <span className="brand-name">达芬奇</span>
           <span className="brand-tag">AI WRITING STUDIO</span>
+          <nav className="view-tabs" aria-label="顶层视图">
+            <button className={!isStudio ? 'is-on' : ''} onClick={() => navigate('/write')}>
+              写作
+            </button>
+            <button className={isStudio ? 'is-on' : ''} onClick={() => navigate('/studio')}>
+              工作室
+            </button>
+          </nav>
         </div>
 
         <div className="topbar-actions">
-          <button className="icon-btn ai-toggle" onClick={() => setAiOpen((v) => !v)} title="AI 助手">
-            <Icon name="wand" size={17} />
-          </button>
-          <button className="btn btn-outline btn-sm" onClick={() => setLibraryOpen(true)}>
-            <Icon name="library" size={14} />
-            选材
-          </button>
-          <button className="btn btn-outline btn-sm" onClick={() => setTemplateOpen(true)}>
-            <Icon name="plus" size={14} />
-            新建
-          </button>
+          {!isStudio && (
+            <>
+              <button
+                className="icon-btn ai-toggle"
+                onClick={() => setAiOpen((v) => !v)}
+                title="AI 助手"
+              >
+                <Icon name="wand" size={17} />
+              </button>
+              <button className="btn btn-outline btn-sm" onClick={() => setLibraryOpen(true)}>
+                <Icon name="library" size={14} />
+                选材
+              </button>
+              <button className="btn btn-outline btn-sm" onClick={() => setTemplateOpen(true)}>
+                <Icon name="plus" size={14} />
+                新建
+              </button>
+            </>
+          )}
           <button
             className="icon-btn"
             onClick={() =>
@@ -239,56 +255,64 @@ export default function App() {
         </div>
       </header>
 
-      <div className="workspace">
-        <Sidebar
-          docs={docs}
-          activeId={activeId}
-          open={navOpen}
-          onSelect={(id) => {
-            setActiveId(id)
-            setSelection({ start: 0, end: 0 })
-            setEditRequest(null)
-            setNavOpen(false)
-          }}
-          onCreate={() => setTemplateOpen(true)}
-          onDelete={deleteDoc}
-          onRename={(id, title) => updateDoc(id, { title })}
+      {isStudio ? (
+        <StudioShell
+          route={route}
+          settings={settings}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
-
-        <Editor
-          doc={activeDoc}
-          editRequest={editRequest}
-          saveState={saveState}
-          onTitleChange={(title) => activeDoc && updateDoc(activeDoc.id, { title })}
-          onContentChange={(content) => activeDoc && updateDoc(activeDoc.id, { content })}
-          onSelectionChange={handleSelection}
-          onExport={exportDoc}
-          onCreate={() => setTemplateOpen(true)}
-        />
-
-        <div
-          className={aiOpen || navOpen ? 'ai-backdrop is-open' : 'ai-backdrop'}
-          onClick={() => {
-            setAiOpen(false)
-            setNavOpen(false)
-          }}
-        />
-        <div className={aiOpen ? 'ai-drawer is-open' : 'ai-drawer'}>
-          <AIPanel
-            settings={settings}
-            doc={activeDoc}
-            selection={selection}
-            seed={aiSeed}
-            onApply={(text, mode) => {
-              pushEdit(text, mode)
-              setAiOpen(false)
-              showToast(mode === 'append' ? '已追加到文末' : '已写入正文')
+      ) : (
+        <div className="workspace">
+          <Sidebar
+            docs={docs}
+            activeId={activeId}
+            open={navOpen}
+            onSelect={(id) => {
+              setActiveId(id)
+              setSelection({ start: 0, end: 0 })
+              setEditRequest(null)
+              setNavOpen(false)
             }}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onToast={showToast}
+            onCreate={() => setTemplateOpen(true)}
+            onDelete={deleteDoc}
+            onRename={(id, title) => updateDoc(id, { title })}
           />
+
+          <Editor
+            doc={activeDoc}
+            editRequest={editRequest}
+            saveState={saveState}
+            onTitleChange={(title) => activeDoc && updateDoc(activeDoc.id, { title })}
+            onContentChange={(content) => activeDoc && updateDoc(activeDoc.id, { content })}
+            onSelectionChange={handleSelection}
+            onExport={exportDoc}
+            onCreate={() => setTemplateOpen(true)}
+          />
+
+          <div
+            className={aiOpen || navOpen ? 'ai-backdrop is-open' : 'ai-backdrop'}
+            onClick={() => {
+              setAiOpen(false)
+              setNavOpen(false)
+            }}
+          />
+          <div className={aiOpen ? 'ai-drawer is-open' : 'ai-drawer'}>
+            <AIPanel
+              settings={settings}
+              doc={activeDoc}
+              selection={selection}
+              seed={aiSeed}
+              onApply={(text, mode) => {
+                pushEdit(text, mode)
+                setAiOpen(false)
+                showToast(mode === 'append' ? '已追加到文末' : '已写入正文')
+              }}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onToast={showToast}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       <MaterialLibrary
         open={libraryOpen}
@@ -344,8 +368,6 @@ export default function App() {
         onClose={() => setTemplateOpen(false)}
         onPick={createDoc}
       />
-
-      {toast && <div className="toast">{toast}</div>}
     </div>
   )
 }
