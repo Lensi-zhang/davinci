@@ -288,7 +288,9 @@ class JobQueue {
           job.kind === spec.kind &&
           job.workId === spec.workId &&
           job.chapterId === spec.chapterId &&
-          (job.spec.beatIndex ?? 0) === (spec.spec?.beatIndex ?? 0),
+          (job.spec.beatIndex ?? 0) === (spec.spec?.beatIndex ?? 0) &&
+          // 批次任务只在同一批次内复用，避免把其他批次（或手动流程）的任务当成已完成
+          (job.batchId ?? '') === (spec.batchId ?? ''),
       )
       if (existing) return existing.id
     }

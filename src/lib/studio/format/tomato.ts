@@ -8,6 +8,7 @@ import {
   type Work,
 } from '../models'
 import { toOneSentencePerLine } from '../../text'
+import { collapseRepeatedSection } from '../repair'
 import { hashText, openThreads } from '../story'
 
 export type TomatoExportOptions = {
@@ -108,6 +109,19 @@ export function collectExportWarnings(
 
   const open = openThreads(work.storyState)
   if (open.length) warnings.push(`伏笔账本还有 ${open.length} 条未回收`)
+
+  // 重复数据不静默导出：提示先回作品页修复
+  const counts = new Map<number, number>()
+  sorted.forEach((chapter) => counts.set(chapter.index, (counts.get(chapter.index) ?? 0) + 1))
+  const dupIndexes = [...counts.entries()].filter(([, count]) => count > 1).map(([index]) => index)
+  if (dupIndexes.length) {
+    warnings.push(`第 ${dupIndexes.join('、')} 节存在重复章节记录，导出前请先修复重复数据`)
+  }
+  sorted.forEach((chapter) => {
+    if (collapseRepeatedSection(chapter.content)) {
+      warnings.push(`第 ${chapter.index} 节正文疑似整节重复，导出前请先修复重复数据`)
+    }
+  })
   return warnings
 }
 

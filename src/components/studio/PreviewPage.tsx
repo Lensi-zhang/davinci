@@ -4,6 +4,7 @@ import { useChapters, useLatestReport, useWork } from '../../lib/studio/store'
 import { countWords, planLength } from '../../lib/studio/models'
 import { explicitLabelText } from '../../lib/studio/format/tomato'
 import { loadPref, savePref } from '../../lib/studio/pref'
+import { inspectChapterIssues } from '../../lib/studio/repair'
 import { toOneSentencePerLine } from '../../lib/text'
 import ExportDialog from './ExportDialog'
 
@@ -37,6 +38,9 @@ export default function PreviewPage({ workId }: Props) {
   ).length
   const label = work?.aiLabel
   const explicitOn = label?.explicit.enabled !== false
+  const issues = useMemo(() => inspectChapterIssues(chaptersState.data), [chaptersState.data])
+  const hasIssues =
+    issues.duplicateRecords.length > 0 || issues.duplicatedBodies.length > 0
 
   if (workState.error || chaptersState.error) {
     return (
@@ -84,6 +88,25 @@ export default function PreviewPage({ workId }: Props) {
           </button>
         </div>
       </div>
+
+      {hasIssues && (
+        <div className="batch-banner" data-testid="preview-issue">
+          <strong>本作品有重复数据，预览里同一节会出现两次。</strong>
+          <span>
+            检测到 {issues.duplicateRecords.length} 组重复章节记录、
+            {issues.duplicatedBodies.length} 节整节重复；请回作品页点「修复重复数据」后再导出。
+          </span>
+          <div className="studio-actions">
+            <button
+              className="btn btn-outline btn-sm"
+              data-testid="preview-go-repair"
+              onClick={() => navigate(`/studio/work/${work.id}`)}
+            >
+              去作品页修复
+            </button>
+          </div>
+        </div>
+      )}
 
       <section className="studio-card preview-label" data-testid="preview-ai-label">
         <div className="studio-card-head">

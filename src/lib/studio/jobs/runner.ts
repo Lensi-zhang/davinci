@@ -21,6 +21,7 @@ import {
   sanitizeReplacement,
 } from '../prompts/rewrite'
 import { recheckAfterRewrite } from '../compliance/recheck'
+import { collapseRepeatedSection } from '../repair'
 import { saveRewriteSnapshot, type RewriteSnapshot } from '../rewrite'
 import { buildTopicMessages, parseTopics } from '../prompts/topic'
 import { rankingToPrompt } from '../ranking'
@@ -241,18 +242,29 @@ async function runOutline(job: GenerationJob, ctx: JobContext): Promise<JobOutco
 
   const existing = await repo.listChapters(work.id)
   const hasContent = existing.some((chapter) => chapter.content.trim())
+  // 章节 id 由「作品 + 节号」确定，重复执行大纲时覆盖同一记录而不是再建一份
+  const nextChapters = outline.map((beat) => createChapter(work.id, beat.index, beat.title))
 
   if (!existing.length) {
-    await repo.putChapters(outline.map((beat) => createChapter(work.id, beat.index, beat.title)))
+    await repo.putChapters(nextChapters)
   } else if (hasContent) {
     const patched = existing.map((chapter) => {
       const beat = outline.find((item) => item.index === chapter.index)
       return beat && !chapter.title ? { ...chapter, title: beat.title } : chapter
     })
-    await repo.putChapters(patched)
+    // 大纲变长时补缺失的节；已有正文一律不动
+    const missing = nextChapters.filter(
+      (chapter) => !existing.some((item) => item.index === chapter.index),
+    )
+    await repo.putChapters([...patched, ...missing])
   } else {
-    await repo.deleteChapters(existing.map((chapter) => chapter.id))
-    await repo.putChapters(outline.map((beat) => createChapter(work.id, beat.index, beat.title)))
+    // 还没有正文：按稳定 id 覆盖，并清掉不在新大纲里的空章节
+    const keepIds = new Set(nextChapters.map((chapter) => chapter.id))
+    const stale = existing.filter(
+      (chapter) => !keepIds.has(chapter.id) && !chapter.content.trim(),
+    )
+    if (stale.length) await repo.deleteChapters(stale.map((chapter) => chapter.id))
+    await repo.putChapters(nextChapters)
   }
 
   const storyState = buildInitialStoryState({
@@ -337,7 +349,10 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
       onDelta: ctx.onDelta,
     })
 
-    const content = sanitizeSegment(text)
+    const sanitized = sanitizeSegment(text)
+    // 上游偶尔会把同一节整段输出两遍：严格重复时只保留一份，整节写入仍是替换语义
+    const repeated = collapseRepeatedSection(sanitized)
+    const content = repeated ? sanitizeSegment(repeated.content) : sanitized
     if (countChars(content) < 200) throw new Error('模型输出为空或过短，本节需要重试')
 
     const nextState = advanceStoryState({ work: { ...work, storyState }, chapters, chapter, content })
@@ -364,6 +379,9 @@ async function runSegment(job: GenerationJob, ctx: JobContext): Promise<JobOutco
       source: 'job',
       jobId: job.id,
       aiAssisted: true,
+      repairNote: repeated
+        ? `已合并模型重复输出的 ${repeated.times} 份内容`
+        : undefined,
       aiMeta: {
         model: ctx.settings.model,
         promptVersion: SEGMENT_PROMPT_VERSION,

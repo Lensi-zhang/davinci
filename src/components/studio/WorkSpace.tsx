@@ -29,6 +29,7 @@ import { repo } from '../../lib/studio/repo'
 import { loadPref, savePref } from '../../lib/studio/pref'
 import { formatUsage } from '../../lib/studio/cost'
 import { listRewriteSnapshots, undoRewrite, type RewriteSnapshot } from '../../lib/studio/rewrite'
+import { inspectChapterIssues, repairChapterData } from '../../lib/studio/repair'
 import { navigate } from '../../lib/useHashRoute'
 import type { Settings } from '../../lib/types'
 import { useToast } from '../ToastProvider'
@@ -166,9 +167,11 @@ export default function WorkSpace({ workId, settings }: Props) {
   const target = plan.total
   const percent = target > 0 ? Math.min(100, Math.round((totalWords / target) * 100)) : 0
   const aiLabel = work?.aiLabel ?? createAiLabel()
+  const issues = useMemo(() => inspectChapterIssues(chapters), [chapters])
+  const hasIssues =
+    issues.duplicateRecords.length > 0 || issues.duplicatedBodies.length > 0
 
-  const jobForChapter = (chapterId: string) =>
-    snapshot.jobs.find(
+  const jobForChapter = (chapterId: string) =>    snapshot.jobs.find(
       (job) =>
         job.chapterId === chapterId && (job.status === 'running' || job.status === 'queued'),
     )
@@ -310,6 +313,19 @@ export default function WorkSpace({ workId, settings }: Props) {
         ok
           ? `已撤销第 ${item.chapterIndex} 节的改写，正文恢复原文`
           : '撤销失败：正文已被手改或快照已失效',
+      )
+    } catch (err) {
+      showToast(errorMessage(err))
+    }
+  }
+
+  const repairData = async () => {
+    if (!work) return
+    try {
+      const result = await repairChapterData(work.id)
+      const skipped = result.skipped ? `；${result.skipped} 条正文不同的重复记录未自动处理` : ''
+      showToast(
+        `修复完成：删除重复记录 ${result.removedRecords} 条，合并重复正文 ${result.collapsedBodies} 节${skipped}`,
       )
     } catch (err) {
       showToast(errorMessage(err))
@@ -644,6 +660,51 @@ export default function WorkSpace({ workId, settings }: Props) {
         )}
       </section>
 
+      {hasIssues && (
+        <section className="batch-banner" data-testid="data-issue-panel">
+          <strong>
+            检测到重复数据：同一节可能被保存了多条记录，或整节正文被原样写了两遍。
+          </strong>
+          {issues.duplicateRecords.length > 0 && (
+            <span>
+              重复章节记录：
+              {issues.duplicateRecords
+                .slice(0, 5)
+                .map(
+                  (group) =>
+                    `第 ${group.index} 节 ${group.removable.length + group.manual.length + 1} 条`,
+                )
+                .join('、')}
+              {issues.duplicateRecords.length > 5 ? ' 等' : ''}。修复会保留正文最多的一条，删除空记录与完全相同记录。
+            </span>
+          )}
+          {issues.duplicatedBodies.length > 0 && (
+            <span>
+              整节重复：
+              {issues.duplicatedBodies
+                .slice(0, 5)
+                .map((issue) => `第 ${issue.chapter.index} 节重复 ${issue.times} 遍`)
+                .join('、')}
+              {issues.duplicatedBodies.length > 5 ? ' 等' : ''}。修复会每节只保留一份。
+            </span>
+          )}
+          {issues.duplicateRecords.some((group) => group.manual.length > 0) && (
+            <span>
+              有正文不同的重复记录不会自动删除，请人工确认后再处理。
+            </span>
+          )}
+          <div className="studio-actions">
+            <button
+              className="btn btn-primary btn-sm"
+              data-testid="repair-data"
+              onClick={repairData}
+            >
+              修复重复数据
+            </button>
+          </div>
+        </section>
+      )}
+
       <section className="studio-card">
         <div className="studio-card-head">
           <h2>章节</h2>
@@ -669,6 +730,11 @@ export default function WorkSpace({ workId, settings }: Props) {
                       : STATUS_LABEL[chapter.status]}
                   </span>
                   <span className="card-note">{chapter.words} 字</span>
+                  {chapter.repairNote && (
+                    <span className="card-note" data-testid={`chapter-note-${chapter.index}`}>
+                      {chapter.repairNote}
+                    </span>
+                  )}
                   <button
                     className="btn btn-outline btn-sm"
                     data-testid={`gen-chapter-${chapter.index}`}

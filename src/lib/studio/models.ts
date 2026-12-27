@@ -220,6 +220,8 @@ export type Chapter = {
     storyStateVersion?: number
     contextHash?: string
   }
+  /** 重写/自动合并等修复留下的说明，供界面提示，不参与导出 */
+  repairNote?: string
   updatedAt: number
 }
 
@@ -550,9 +552,14 @@ export function createWork(input: {
   }
 }
 
+/** 章节 id 由「作品 + 节号」确定：重复执行大纲/续跑时覆盖同一记录，而不是再建一条 */
+export function chapterId(workId: string, index: number): string {
+  return `ch_${workId}_${index}`
+}
+
 export function createChapter(workId: string, index: number, title = ''): Chapter {
   return {
-    id: uid('ch'),
+    id: chapterId(workId, index),
     workId,
     index,
     title,
